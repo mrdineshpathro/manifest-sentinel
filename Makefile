@@ -112,6 +112,10 @@ test-powershell:
 install:
 	@./install.sh
 
+# Guard against the duplicate-key mistake GitHub rejects with a 0s run.
+ci-check:
+	@$(PYTHON) tools/check-workflow.py
+
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
 	@$(PYTHON) -m py_compile \
