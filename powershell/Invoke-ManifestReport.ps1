@@ -161,15 +161,29 @@ function Get-ReportFindings {
         }
     }
     # Stable multi-key sort: worst first, then rule id, then subject.
-    return @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
+    $sorted = @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
         @{ Expression = 'RuleId'; Ascending = $true },
         @{ Expression = 'Subject'; Ascending = $true })
+    # Emit with the unary comma so an empty report still arrives as an array,
+    # not as $null.
+    return ,$sorted
+}
+
+# Normalise a findings collection: $null and scalars become a real array.
+function ConvertTo-FindingArray {
+    [OutputType([object[]])]
+    param([object[]]$Findings)
+    $result = @()
+    if ($null -ne $Findings) {
+        $result = @($Findings)
+    }
+    return ,$result
 }
 
 function Get-SeverityCounts {
     param([object[]]$Findings)
     $counts = [ordered]@{ Critical = 0; High = 0; Medium = 0; Low = 0; Info = 0 }
-    foreach ($finding in $Findings) {
+    foreach ($finding in (ConvertTo-FindingArray $Findings)) {
         if ($counts.Contains($finding.Severity)) {
             $counts[$finding.Severity]++
         }
@@ -179,8 +193,9 @@ function Get-SeverityCounts {
 
 function Get-WorstSeverity {
     param([object[]]$Findings)
+    $items = ConvertTo-FindingArray $Findings
     foreach ($severity in $script:SeverityOrder) {
-        foreach ($finding in $Findings) {
+        foreach ($finding in $items) {
             if ($finding.Severity -eq $severity) { return $severity }
         }
     }
@@ -203,15 +218,19 @@ function ConvertTo-SummaryText {
         $parts += ('{0}={1}' -f $key.ToLowerInvariant(), $counts[$key])
     }
     $worst = Get-WorstSeverity $Findings
+    $count = (ConvertTo-FindingArray $Findings).Count
     return ('{0} [{1}]: {2} finding(s), worst={3} ({4})' -f `
-            $target, $package, $Findings.Count, $worst, ($parts -join ' '))
+            $target, $package, $count, $worst, ($parts -join ' '))
 }
 
 function ConvertTo-TableText {
     param([object[]]$Findings)
-    $rows = $Findings
-    if ($Top -gt 0 -and $rows.Count -gt $Top) {
-        $rows = $rows[0..($Top - 1)]
+    # A single finding arrives as a bare object and an empty one as $null;
+    # neither has .Count under Set-StrictMode -Version Latest.
+    $rows = ConvertTo-FindingArray $Findings
+    $total = $rows.Count
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $rows = @($rows[0..($Top - 1)])
     }
     $lines = @()
     $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f 'SEVERITY', 'RULE', 'SUBJECT', 'EVIDENCE')
@@ -225,10 +244,10 @@ function ConvertTo-TableText {
         if ($rule.Length -gt 31) { $rule = $rule.Substring(0, 28) + '...' }
         $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f $row.Severity, $rule, $subject, $evidence)
     }
-    if ($Top -gt 0 -and $Findings.Count -gt $Top) {
-        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($Findings.Count - $Top))
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($total - $Top))
     }
-    if ($Findings.Count -eq 0) {
+    if ($total -eq 0) {
         $lines += 'no findings'
     }
     return ($lines -join [Environment]::NewLine)
@@ -237,7 +256,7 @@ function ConvertTo-TableText {
 function ConvertTo-CsvText {
     param([object[]]$Findings)
     $lines = @('severity,rule_id,subject,evidence,cwe,hash')
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $fields = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe, $row.Hash)
         $escaped = foreach ($field in $fields) {
             if ($null -eq $field) { '""' }
@@ -262,13 +281,13 @@ function ConvertTo-MarkdownText {
     $lines += ''
     $lines += '| Severity | Rule | Subject | Evidence | CWE |'
     $lines += '| --- | --- | --- | --- | --- |'
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $cells = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe) | ForEach-Object {
             if ($null -eq $_) { '' } else { ([string]$_) -replace '\|', '\|' }
         }
         $lines += ('| {0} |' -f ($cells -join ' | '))
     }
-    if ($Findings.Count -eq 0) {
+    if ((ConvertTo-FindingArray $Findings).Count -eq 0) {
         $lines += ''
         $lines += '_No findings._'
     }
@@ -290,7 +309,7 @@ function ConvertTo-SarifObject {
     param($Report, [object[]]$Findings)
     $rules = @()
     $seen = @{}
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         if ($seen.ContainsKey($row.RuleId)) { continue }
         $seen[$row.RuleId] = $true
         $rules += [ordered]@{
@@ -304,7 +323,7 @@ function ConvertTo-SarifObject {
         }
     }
     $results = @()
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $results += [ordered]@{
             ruleId              = $row.RuleId
             level               = (ConvertTo-SarifLevel $row.Severity)
@@ -381,6 +400,14 @@ function Invoke-SelfTest {
     Assert-True ($sarif.runs[0].tool.driver.rules.Count -eq 3) 'sarif rules deduped'
     $table = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @() }))
     Assert-True ($table -like '*no findings*') 'empty table mentions no findings'
+    $one = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($one -like '*AMS-TEST-ONLY*') 'single finding table'
+    $oneSummary = ConvertTo-SummaryText ([pscustomobject]@{ target = 't'; package = 'p'; findings = @() }) (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($oneSummary -like '*1 finding(s)*') 'single finding summary'
     $escaped = ConvertTo-CsvText @([pscustomobject]@{ Severity = 'High'; RuleId = 'X'; Subject = 'a,"b'; Evidence = ''; Cwe = ''; Hash = 'h' })
     Assert-True ($escaped -like '*"a,""b"*') 'csv quoting'
     if ($script:failures -eq 0) {
@@ -403,7 +430,7 @@ catch {
     exit 2
 }
 
-$findings = Get-ReportFindings $report
+$findings = ConvertTo-FindingArray (Get-ReportFindings $report)
 $body = $null
 switch ($Format) {
     'Json' { $body = ConvertTo-Json -InputObject @($findings) -Depth 5 }

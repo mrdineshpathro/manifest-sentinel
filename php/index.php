@@ -25,6 +25,19 @@ const GITHUB_URL = 'https://github.com/mrdineshpathro';
 const INSTAGRAM_URL = 'https://www.instagram.com/mr_dineshpatro';
 const COFFEE_URL = 'https://buymeacoffee.com/mrdineshpathro';
 
+/** First-run page shown before any scan has been recorded. */
+function render_empty_state(): void
+{
+    http_response_code(200);
+    render_header('History');
+    echo '<section class="panel"><h2>No scan history yet</h2>' . "\n";
+    echo '<p>The dashboard reads <code>reports/history.db</code> in read-only mode. '
+        . 'Record a scan first:</p>' . "\n";
+    echo '<pre><code>./run.sh --db reports/history.db samples/vulnerable-manifest.xml</code></pre>' . "\n";
+    echo '<p>Then reload this page.</p></section>' . "\n";
+    render_footer();
+}
+
 /** Locate the history database, refusing anything that does not exist yet. */
 function resolve_database(): string
 {
@@ -46,11 +59,9 @@ function resolve_database(): string
         // php-wasm invokes the script with a host path; realpath() still
         // resolves it there, and SQLite opens the same host file.
     }
-    http_response_code(503);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo "No scan history found.\n\n";
-    echo "Create one with:\n";
-    echo "    ./run.sh --db reports/history.db samples/vulnerable-manifest.xml\n";
+    // A missing database is an empty state, not a server fault: render a
+    // friendly page with 200 so a fresh checkout works before the first scan.
+    render_empty_state();
     exit;
 }
 

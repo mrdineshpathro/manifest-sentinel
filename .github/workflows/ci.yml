@@ -109,22 +109,40 @@ jobs:
           extensions: pdo_sqlite, sqlite3
       - name: Lint
         run: php -l php/index.php
-      - name: Dashboard renders against the committed database
+      - name: Empty state on a fresh checkout
         run: |
-          cp -f reports/history.db /tmp/history.db 2>/dev/null || true
           php -S 127.0.0.1:8080 -t php >/tmp/php.log 2>&1 &
           sleep 2
-          code=$(curl -s -o /tmp/page.html -w '%{http_code}' http://127.0.0.1:8080/)
-          echo "HTTP $code"
-          head -c 1500 /tmp/page.html; echo
-          echo "--- server log:"; tail -20 /tmp/php.log
+          code=$(curl -s -o /tmp/empty.html -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "HTTP $code (empty state)"
           if [ "$code" != "200" ]; then
-            body=$(head -c 800 /tmp/page.html | tr '\n' ' ')
-            log=$(tail -5 /tmp/php.log | tr '\n' ' ')
-            echo "::error title=php dashboard HTTP $code::body=$body log=$log"
+            echo "::error title=php empty state HTTP $code::$(head -c 600 /tmp/empty.html | tr '\n' ' ')"
+            tail -20 /tmp/php.log
             exit 1
           fi
-          grep -qi 'manifest' /tmp/page.html
+          grep -q 'No scan history yet' /tmp/empty.html
+          kill %1 2>/dev/null || true
+      - name: Dashboard renders a recorded scan
+        run: |
+          rm -f /tmp/dash.db
+          python3 python/manifest-analyzer samples/vulnerable-manifest.xml \
+            --db /tmp/dash.db --quiet >/dev/null || true
+          MANIFEST_HISTORY=/tmp/dash.db
+          export MANIFEST_HISTORY
+          test -s /tmp/dash.db
+          php -S 127.0.0.1:8080 -t php >/tmp/php2.log 2>&1 &
+          sleep 2
+          for path in "/" "/?scan=1" "/?view=rules"; do
+            code=$(curl -s -o /tmp/page.html -w '%{http_code}' "http://127.0.0.1:8080$path")
+            echo "HTTP $code $path"
+            if [ "$code" != "200" ]; then
+              echo "::error title=php $path HTTP $code::$(head -c 600 /tmp/page.html | tr '\n' ' ')"
+              tail -20 /tmp/php2.log
+              exit 1
+            fi
+          done
+          grep -qi 'Android Manifest Analyzer' /tmp/page.html
+          kill %1 2>/dev/null || true
 
   perl:
     name: Perl aapt parser
