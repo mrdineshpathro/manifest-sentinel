@@ -4,6 +4,11 @@
  * Build & run: make -C c test   (or ./tests/run_all.sh)
  * Exit code 0 = all tests passed, 1 = failures.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+/* setenv/unsetenv are POSIX; glibc hides them under strict -std=c11. */
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

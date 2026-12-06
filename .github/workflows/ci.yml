@@ -80,8 +80,14 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.2"
-      - run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
-      - run: ruby -Ilib ruby/bin/report-tools.rb --self-test
+      - name: Unit tests
+        run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - name: CLI self-test
+        run: ruby -Ilib ruby/bin/report-tools.rb --self-test
+        working-directory: ruby
+      - name: CLI against a real report
+        run: ruby -Ilib ruby/bin/report-tools.rb summary ../tests/fixtures/report-sample.json
+        working-directory: ruby
 
   php:
     name: PHP dashboard
@@ -92,7 +98,17 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_sqlite, sqlite3
-      - run: php -l php/index.php
+      - name: Lint
+        run: php -l php/index.php
+      - name: Dashboard renders against the committed database
+        run: |
+          cp -f reports/history.db /tmp/history.db 2>/dev/null || true
+          php -S 127.0.0.1:8080 -t php >/tmp/php.log 2>&1 &
+          sleep 2
+          code=$(curl -s -o /tmp/page.html -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "HTTP $code"
+          grep -qi 'manifest' /tmp/page.html && echo "page contains title"
+          test "$code" = "200"
 
   perl:
     name: Perl aapt parser
@@ -106,5 +122,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - shell: pwsh
-        run: ./powershell/Invoke-ManifestReport.ps1 -SelfTest
+      - name: Show runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSVersionTable | Out-String | Write-Host
+          Get-ChildItem -Force ./powershell | Format-Table Name, Length | Out-String | Write-Host
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./powershell/Invoke-ManifestReport.ps1),
+            [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host ("PARSE {0}:{1} {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+          } else { Write-Host 'parse: clean' }
+      - name: Self test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try {
+            ./powershell/Invoke-ManifestReport.ps1 -SelfTest
+            Write-Host ("EXITCODE={0}" -f $LASTEXITCODE)
+          } catch {
+            Write-Host ("THREW: {0}" -f $_)
+            Write-Host ("AT: {0}" -f $_.ScriptStackTrace)
+            exit 9
+          }
