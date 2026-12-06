@@ -33,3 +33,6 @@ npm-debug.log*
 
 # local render scratch space (tools/render-logo.js)
 assets/build/
+
+# release artifacts
+*.tar.gz
