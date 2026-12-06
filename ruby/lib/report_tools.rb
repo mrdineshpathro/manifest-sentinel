@@ -10,7 +10,7 @@ require 'csv'
 require 'time'
 
 module ReportTools
-  VERSION = '1.0.0'
+  VERSION = '1.1.0'
   SEVERITY_ORDER = { 'Critical' => 5, 'High' => 4, 'Medium' => 3, 'Low' => 2, 'Info' => 1 }.freeze
   SEVERITIES = SEVERITY_ORDER.keys.freeze
 

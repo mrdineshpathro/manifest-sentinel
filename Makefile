@@ -115,6 +115,7 @@ install:
 # Guard against the duplicate-key mistake GitHub rejects with a 0s run.
 ci-check:
 	@$(PYTHON) tools/check-workflow.py
+	@$(PYTHON) tools/check-readme.py
 
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
@@ -141,6 +142,10 @@ reports:
 		$(RUBY) -Iruby/lib ruby/bin/report-tools.rb sarif \
 			$(BUILD_DIR)/reports/vulnerable.json $(BUILD_DIR)/reports/vulnerable.sarif ; fi
 	@echo "reports written to $(BUILD_DIR)/reports/"
+
+# Reproducible release archives + checksums (same output as `git archive`).
+release:
+	@$(PYTHON) tools/package-release.py
 
 package: clean
 	@mkdir -p dist

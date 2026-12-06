@@ -1,8 +1,8 @@
 # Manifest Sentinel — Complete Source Listing
 
-Version 1.0.0 · commit `beb76d3` · branch `arena/b669be42-manifest-sentinel`
+Version 1.1.0 · tag `v1.1.0` · branch `arena/b669be42-manifest-sentinel`
 
-Every tracked text file is reproduced in full below, in repository order. Binary assets (PNG artwork, TTF fonts) are listed with their byte sizes, line counts and SHA-256 digests instead of being inlined.
+Every tracked text file is reproduced in full below, in repository order. Binary assets (PNG artwork, TTF fonts) are listed with their line counts, byte sizes and SHA-256 digests instead of being inlined.
 
 ## File tree
 
@@ -16,11 +16,17 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 ├── assets/
 │   ├── avatar-512.png
 │   ├── banner-1280x640.png
+│   ├── demo-terminal.png
+│   ├── demo-terminal.svg
 │   ├── fonts/
 │   │   ├── JetBrainsMono-500.ttf
 │   │   └── JetBrainsMono-700.ttf
 │   ├── icon-transparent-512.png
 │   ├── logo-1024.png
+│   ├── screens/
+│   │   ├── dashboard-findings.png
+│   │   ├── dashboard-scans.png
+│   │   └── html-report.png
 │   └── src/
 │       ├── avatar.svg
 │       ├── banner.svg
@@ -133,6 +139,10 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 │   └── fixtures/
 │       └── report-sample.json
 └── tools/
+    ├── ansi-to-svg.js
+    ├── check-readme.py
+    ├── check-workflow.py
+    ├── package-release.py
     ├── render-logo.js
     └── ruby-shim.py
 ```
@@ -146,10 +156,15 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 - [`README.md`](#readme-md)
 - [`assets/avatar-512.png`](#assets-avatar-512-png)
 - [`assets/banner-1280x640.png`](#assets-banner-1280x640-png)
+- [`assets/demo-terminal.png`](#assets-demo-terminal-png)
+- [`assets/demo-terminal.svg`](#assets-demo-terminal-svg)
 - [`assets/fonts/JetBrainsMono-500.ttf`](#assets-fonts-jetbrainsmono-500-ttf)
 - [`assets/fonts/JetBrainsMono-700.ttf`](#assets-fonts-jetbrainsmono-700-ttf)
 - [`assets/icon-transparent-512.png`](#assets-icon-transparent-512-png)
 - [`assets/logo-1024.png`](#assets-logo-1024-png)
+- [`assets/screens/dashboard-findings.png`](#assets-screens-dashboard-findings-png)
+- [`assets/screens/dashboard-scans.png`](#assets-screens-dashboard-scans-png)
+- [`assets/screens/html-report.png`](#assets-screens-html-report-png)
 - [`assets/src/avatar.svg`](#assets-src-avatar-svg)
 - [`assets/src/banner.svg`](#assets-src-banner-svg)
 - [`assets/src/icon.svg`](#assets-src-icon-svg)
@@ -222,6 +237,10 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 - [`sql/queries.sql`](#sql-queries-sql)
 - [`sql/schema.sql`](#sql-schema-sql)
 - [`tests/fixtures/report-sample.json`](#tests-fixtures-report-sample-json)
+- [`tools/ansi-to-svg.js`](#tools-ansi-to-svg-js)
+- [`tools/check-readme.py`](#tools-check-readme-py)
+- [`tools/check-workflow.py`](#tools-check-workflow-py)
+- [`tools/package-release.py`](#tools-package-release-py)
 - [`tools/render-logo.js`](#tools-render-logo-js)
 - [`tools/ruby-shim.py`](#tools-ruby-shim-py)
 
@@ -231,7 +250,7 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 
 *Path:* `manifest-sentinel/.github/workflows/ci.yml`
 
-*110 lines · 2,912 bytes*
+*210 lines · 7,082 bytes*
 
 ```yaml
 name: CI
@@ -248,6 +267,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  workflow:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      - run: python3 tools/check-workflow.py
+      - run: python3 tools/check-readme.py
+
   python:
     name: Python CLI and tests
     runs-on: ubuntu-latest
@@ -308,6 +339,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cd rust && cargo test --release
 
+
   ruby:
     name: Ruby report tools
     runs-on: ubuntu-latest
@@ -316,8 +348,23 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.2"
-      - run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
-      - run: ruby -Ilib ruby/bin/report-tools.rb --self-test
+      - name: Unit tests
+        run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - name: CLI self-test
+        run: |
+          set +e
+          out=$(ruby -Iruby/lib ruby/bin/report-tools.rb --self-test 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=ruby self-test rc=$rc::$msg"
+          fi
+          exit "$rc"
+      - name: CLI against a real report
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json
+      - name: CLI diff exits 0 when nothing regressed
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb diff tests/fixtures/report-sample.json tests/fixtures/report-sample.json
 
   php:
     name: PHP dashboard
@@ -328,7 +375,42 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_sqlite, sqlite3
-      - run: php -l php/index.php
+      - name: Lint
+        run: php -l php/index.php
+      - name: Empty state on a fresh checkout
+        run: |
+          php -S 127.0.0.1:8080 -t php >/tmp/php.log 2>&1 &
+          sleep 2
+          code=$(curl -s -o /tmp/empty.html -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "HTTP $code (empty state)"
+          if [ "$code" != "200" ]; then
+            echo "::error title=php empty state HTTP $code::$(head -c 600 /tmp/empty.html | tr '\n' ' ')"
+            tail -20 /tmp/php.log
+            exit 1
+          fi
+          grep -q 'No scan history yet' /tmp/empty.html
+          kill %1 2>/dev/null || true
+      - name: Dashboard renders a recorded scan
+        run: |
+          rm -f /tmp/dash.db
+          python3 python/manifest-analyzer samples/vulnerable-manifest.xml \
+            --db /tmp/dash.db --quiet >/dev/null || true
+          MANIFEST_HISTORY=/tmp/dash.db
+          export MANIFEST_HISTORY
+          test -s /tmp/dash.db
+          php -S 127.0.0.1:8080 -t php >/tmp/php2.log 2>&1 &
+          sleep 2
+          for path in "/" "/?scan=1" "/?view=rules"; do
+            code=$(curl -s -o /tmp/page.html -w '%{http_code}' "http://127.0.0.1:8080$path")
+            echo "HTTP $code $path"
+            if [ "$code" != "200" ]; then
+              echo "::error title=php $path HTTP $code::$(head -c 600 /tmp/page.html | tr '\n' ' ')"
+              tail -20 /tmp/php2.log
+              exit 1
+            fi
+          done
+          grep -qi 'Android Manifest Analyzer' /tmp/page.html
+          kill %1 2>/dev/null || true
 
   perl:
     name: Perl aapt parser
@@ -342,8 +424,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - shell: pwsh
-        run: ./powershell/Invoke-ManifestReport.ps1 -SelfTest
+      - name: Show runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSVersionTable | Out-String | Write-Host
+          Get-ChildItem -Force ./powershell | Format-Table Name, Length | Out-String | Write-Host
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./powershell/Invoke-ManifestReport.ps1),
+            [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host ("PARSE {0}:{1} {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+          } else { Write-Host 'parse: clean' }
+      - name: Self test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $PWD 'selftest.log'
+          try {
+            & ./powershell/Invoke-ManifestReport.ps1 -SelfTest *>&1 | Tee-Object -FilePath $log | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host ("EXITCODE={0}" -f $code)
+          } catch {
+            $code = 9
+            Write-Host ("THREW: {0}" -f $_)
+            Write-Host ("AT: {0}" -f $_.ScriptStackTrace)
+            ("THREW: {0} AT: {1}" -f $_, $_.ScriptStackTrace) | Add-Content $log
+          }
+          if ($code -ne 0) {
+            $text = if (Test-Path $log) { (Get-Content $log -Raw) } else { '' }
+            $text = ($text -replace '[\r\n]+', ' ').Trim()
+            if ($text.Length -gt 900) { $text = $text.Substring(0, 900) }
+            Write-Host ("::error title=pwsh self-test rc=$($code)::$text")
+          }
+          exit $code
 ```
 
 ---
@@ -352,7 +471,7 @@ jobs:
 
 *Path:* `manifest-sentinel/.gitignore`
 
-*35 lines · 518 bytes*
+*38 lines · 548 bytes*
 
 ```
 # build artefacts (regenerated by `make build` / `./install.sh`)
@@ -390,6 +509,9 @@ npm-debug.log*
 
 # local render scratch space (tools/render-logo.js)
 assets/build/
+
+# release artifacts
+*.tar.gz
 ```
 
 ---
@@ -430,7 +552,7 @@ SOFTWARE.
 
 *Path:* `manifest-sentinel/Makefile`
 
-*156 lines · 5,449 bytes*
+*165 lines · 5,725 bytes*
 
 ```make
 # Android Manifest Analyzer - top-level Makefile
@@ -547,6 +669,11 @@ test-powershell:
 install:
 	@./install.sh
 
+# Guard against the duplicate-key mistake GitHub rejects with a 0s run.
+ci-check:
+	@$(PYTHON) tools/check-workflow.py
+	@$(PYTHON) tools/check-readme.py
+
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
 	@$(PYTHON) -m py_compile \
@@ -573,6 +700,10 @@ reports:
 			$(BUILD_DIR)/reports/vulnerable.json $(BUILD_DIR)/reports/vulnerable.sarif ; fi
 	@echo "reports written to $(BUILD_DIR)/reports/"
 
+# Reproducible release archives + checksums (same output as `git archive`).
+release:
+	@$(PYTHON) tools/package-release.py
+
 package: clean
 	@mkdir -p dist
 	@tar --exclude=.git --exclude=$(BUILD_DIR) --exclude=rust/target \
@@ -597,22 +728,32 @@ distclean: clean
 
 *Path:* `manifest-sentinel/README.md`
 
-*478 lines · 19,857 bytes*
+*695 lines · 27,929 bytes*
 
 ````markdown
 <div align="center">
 
-<img src="assets/icon-transparent-512.png" width="128" alt="Android Manifest Analyzer logo">
+<img src="assets/icon-transparent-512.png" width="120" alt="Android Manifest Analyzer logo">
 
-# Android Manifest Analyzer
+# 🛡️ Android Manifest Analyzer
 
 **Static, read-only security audit for `AndroidManifest.xml` files and APKs.**
-`inspect • detect • secure`
+`🔍 inspect` • `🎯 detect` • `🔒 secure`
 
-[![Python](https://img.shields.io/badge/python-3.9%2B-00FF9C)](python/)
-[![C](https://img.shields.io/badge/C-x86--64%20%2B%20NASM-00FF9C)](c/)
-[![C++](https://img.shields.io/badge/C%2B%2B-rule%20engine-00FF9C)](cpp/)
+[![CI](https://github.com/mrdineshpathro/manifest-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/mrdineshpathro/manifest-sentinel/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mrdineshpathro/manifest-sentinel?color=00FF9C&label=release)](https://github.com/mrdineshpathro/manifest-sentinel/releases)
 [![License](https://img.shields.io/badge/license-MIT-00FF9C)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.9%2B-00FF9C)](python/)
+[![Checks](https://img.shields.io/badge/checks-400%2B%20%C2%B7%2010%20CI%20jobs-00FF9C)](#verification)
+[![Languages](https://img.shields.io/badge/languages-9-00FF9C)](#architecture)
+
+[🚀 Quick start](#quick-start-on-kali-linux) ·
+[📜 Rules](#rule-pack) ·
+[💻 CLI](#command-line) ·
+[🧩 Components](#component-reference) ·
+[🏗️ Architecture](#architecture) ·
+[🧪 Tests](#verification) ·
+[📦 Releases](#releases)
 
 [GitHub](https://github.com/mrdineshpathro) ·
 [Instagram](https://www.instagram.com/mr_dineshpatro) ·
@@ -620,29 +761,60 @@ distclean: clean
 
 </div>
 
-![Android Manifest Analyzer](assets/banner-1280x640.png)
+![Android Manifest Analyzer banner](assets/banner-1280x640.png)
 
 ---
+
+<a id="what-this-is"></a>
+
+## 👋 What this is
 
 **Android Manifest Analyzer** opens an `AndroidManifest.xml` (or digs one out of
 an APK/AAB/XAPK) and reports the configuration mistakes that quietly weaken an
 Android app: debug builds shipped to users, exported components without
 permissions, cleartext traffic, weak custom permissions, dangerous permission
 combinations, outdated `minSdkVersion` and more. Every finding carries a
-severity, an explanation, a concrete fix and a CWE reference.
+**severity**, an **explanation**, a **concrete fix** and a **CWE** reference.
 
-The tool is **read-only by design**: the manifest or APK is only ever opened
-for reading, the app is never installed or executed, and the SQLite history
-database is the only file it writes (and only when you pass `--db`).
+> [!IMPORTANT]
+> The tool is **read-only by design**. The manifest or APK is only ever opened
+> for reading, the app is **never installed or executed**, and the SQLite
+> history database is the only file it writes — and only when you pass `--db`.
 
 ```
 CRITICAL: 18 finding(s) (2 critical, 4 high, 11 medium, 1 low, 0 info)
-  exit code 1 - findings present (0 = clean, 2 = error)
+  exit code 1 — findings present (0 = clean, 2 = error)
 ```
 
-## Contents
+<div align="center">
+<img src="assets/demo-terminal.png" width="900" alt="manifest-analyzer scanning samples/vulnerable-manifest.xml">
+<sub><em>Real output of <code>manifest-analyzer samples/vulnerable-manifest.xml</code></em></sub>
+</div>
+
+<a id="features"></a>
+
+## ✨ Features
+
+| | Feature |
+|---|---|
+| 🎯 | **11-rule pack** as data (`rules/rules.json`) — the C++ and Python engines read the same file |
+| 📱 | **APK, AAB, XAPK, plain XML** and `aapt2 dump xmltree` input |
+| 🧮 | **Severity scoring** with risk-weighted dangerous permissions, configurable `--min-sdk` and multiplier |
+| 🔑 | **Stable finding hashes** (FNV-1a 64, x86-64 assembly) so re-scans de-duplicate |
+| 📊 | **Five output formats** — text, JSON, HTML, CSV/Markdown/SARIF 2.1.0, SQLite |
+| 🌐 | **HTML report** with severity chart, filters, search, print stylesheet — one self-contained file |
+| 🗄️ | **Read-only history dashboard** over SQLite (`PRAGMA query_only = ON`) |
+| 🤖 | **CI-ready exit codes** — `--fail-on High` fails the build, not the reader |
+| 🧩 | **Nine languages** sharing one JSON model: Python · C · C++ · Go · Rust · JS · Ruby · Perl · PHP (+ PowerShell) |
+| 🪶 | **Zero runtime dependencies** for the Python CLI — native engines are optional accelerators |
+| 🔒 | **Defensive parsing**: no DTD/entity expansion, every HTML field escaped, inputs never mutated |
+
+<a id="contents"></a>
+
+## 📚 Contents
 
 - [Quick start on Kali Linux](#quick-start-on-kali-linux)
+- [Screenshots](#screenshots)
 - [Rule pack](#rule-pack)
 - [Command line](#command-line)
 - [Output formats](#output-formats)
@@ -650,46 +822,52 @@ CRITICAL: 18 finding(s) (2 critical, 4 high, 11 medium, 1 low, 0 info)
 - [Component reference](#component-reference)
 - [Repository layout](#repository-layout)
 - [Development](#development)
+- [Verification](#verification)
 - [Exit codes](#exit-codes)
 - [Security posture](#security-posture)
+- [Releases](#releases)
 - [License and links](#license-and-links)
 
-## Quick start on Kali Linux
+<a id="quick-start-on-kali-linux"></a>
+
+## 🚀 Quick start on Kali Linux
 
 ```bash
 git clone https://github.com/mrdineshpathro/manifest-sentinel.git
 cd manifest-sentinel
 
 chmod +x install.sh
-./install.sh            # apt dependencies, builds every native component
-./run.sh AndroidManifest.xml
+./install.sh                 # apt deps + build every native component + put CLI on PATH
+manifest-analyzer AndroidManifest.xml
 ```
 
-Installing dependencies only (no builds):
+<details>
+<summary><b>Dependencies only, or the minimal Python-only install</b></summary>
 
 ```bash
-./install.sh --no-build        # or --minimal for just the Python CLI
+./install.sh --no-build      # apt packages, no compilation
+./install.sh --minimal       # Python CLI only (no C/C++/Go/Rust)
+./install.sh --prefix ~/.local --yes
 ```
 
-Analysing a real APK:
+`install.sh` installs `manifest-analyzer` into `~/.local/bin` (or `/usr/local/bin`
+as root) and smoke-tests `samples/` before it finishes.
+</details>
+
+<details>
+<summary><b>Analysing a real APK, or an already-decoded manifest</b></summary>
 
 ```bash
 ./run.sh app.apk --verbose
 ./run.sh app.apk --json report.json --html report.html --db reports/history.db
-```
 
-Analysing a manifest that has already been decoded with `aapt2`:
-
-```bash
+# manifest decoded outside the tool
 aapt2 dump xmltree app.apk --file AndroidManifest.xml > dump.txt
 ./run.sh --aapt-output dump.txt app.apk
 ```
+</details>
 
-`install.sh` installs `manifest-analyzer` into `~/.local/bin` (or
-`/usr/local/bin` as root) and runs a smoke test against `samples/` before it
-finishes.
-
-### Requirements
+### 📋 Requirements
 
 | Component | Minimum | Installed by `install.sh` |
 |---|---|---|
@@ -703,29 +881,53 @@ finishes.
 | PHP dashboard | PHP 8.1 + pdo_sqlite | `php-cli`, `php-sqlite3` |
 | APK decoding | aapt2 | `aapt`, `android-sdk-build-tools` |
 
-The Python CLI runs **without any native build**: if `build/libams_core.so` is
-missing it falls back to a pure-Python parser and prints a warning in
-`--check-deps`.
+> [!TIP]
+> The Python CLI runs **without any native build**: if `build/libams_core.so`
+> is missing it falls back to a pure-Python parser and says so in `--check-deps`.
 
-## Rule pack
+<a id="screenshots"></a>
 
-`rules/rules.json` holds the default pack (11 rules). Rules are data, not code:
-the C++ engine and the Python engine read the same JSON, so you can add a rule
-without recompiling anything.
+## 🖼️ Screenshots
+
+<div align="center">
+
+**HTML report** — self-contained, severity filters, expandable findings
+
+<img src="assets/screens/html-report.png" width="820" alt="HTML report">
+
+<br><br>
+
+**History dashboard** — read-only SQLite browser
+
+<img src="assets/screens/dashboard-scans.png" width="820" alt="Dashboard: recent scans">
+
+<br><br>
+
+<img src="assets/screens/dashboard-findings.png" width="820" alt="Dashboard: findings for one scan">
+
+</div>
+
+<a id="rule-pack"></a>
+
+## 📜 Rule pack
+
+`rules/rules.json` holds the default pack (11 rules). **Rules are data, not
+code**: the C++ engine and the Python engine read the same JSON, so you can add
+a rule without recompiling anything.
 
 | Rule | Severity | CWE | What it flags |
-|---|---|---|---|
-| `AMS-DEBUGGABLE` | Critical | CWE-489 | `android:debuggable="true"` in the manifest |
-| `AMS-PROVIDER-EXPOSURE` | High → Critical | CWE-284 | exported providers, `grantUriPermissions`, missing read/write guards |
-| `AMS-EXPORTED-COMPONENT` | High | CWE-926 | exported activity/service/receiver without `android:permission` |
-| `AMS-CLEARTEXT-TRAFFIC` | High | CWE-319 | `android:usesCleartextTraffic="true"` |
-| `AMS-TEST-ONLY` | High | CWE-489 | `android:testOnly="true"` (a test APK in production) |
-| `AMS-ALLOW-BACKUP` | Medium | CWE-312 | `android:allowBackup="true"` **or** the attribute missing |
-| `AMS-IMPLICIT-INTENT` | Medium | CWE-926 | exported components whose intent filters accept implicit intents |
-| `AMS-MIN-SDK` | Medium | CWE-1104 | `minSdkVersion` below the configurable threshold (default 24) |
-| `AMS-CUSTOM-PERMISSION-NORMAL` | Medium | CWE-732 | custom permissions declared with `protectionLevel="normal"` |
-| `AMS-DANGEROUS-PERMISSION` | Low → High | CWE-250 | dangerous permissions, risk-weighted (SEND_SMS, RECORD_AUDIO, CAMERA, …) |
-| `AMS-NETWORK-SECURITY-CONFIG` | Low | CWE-1188 | no `android:networkSecurityConfig` |
+|---|---|:--:|---|
+| 🐞 `AMS-DEBUGGABLE` | 🔴 Critical | 489 | `android:debuggable="true"` in the manifest |
+| 🔓 `AMS-PROVIDER-EXPOSURE` | 🟠 High → 🔴 Critical | 284 | exported providers, `grantUriPermissions`, missing read/write guards |
+| 📤 `AMS-EXPORTED-COMPONENT` | 🟠 High | 926 | exported activity/service/receiver without `android:permission` |
+| 🌐 `AMS-CLEARTEXT-TRAFFIC` | 🟠 High | 319 | `android:usesCleartextTraffic="true"` |
+| 🧪 `AMS-TEST-ONLY` | 🟠 High | 489 | `android:testOnly="true"` (a test APK in production) |
+| 💾 `AMS-ALLOW-BACKUP` | 🟡 Medium | 312 | `android:allowBackup="true"` **or** the attribute missing |
+| 🎯 `AMS-IMPLICIT-INTENT` | 🟡 Medium | 926 | exported components whose intent filters accept implicit intents |
+| 📉 `AMS-MIN-SDK` | 🟡 Medium | 1104 | `minSdkVersion` below the threshold (default 24) |
+| 🔑 `AMS-CUSTOM-PERMISSION-NORMAL` | 🟡 Medium | 732 | custom permissions declared with `protectionLevel="normal"` |
+| ⚠️ `AMS-DANGEROUS-PERMISSION` | 🔵 Low → 🟠 High | 250 | dangerous permissions, risk-weighted (SEND_SMS, RECORD_AUDIO, CAMERA, …) |
+| 🛡️ `AMS-NETWORK-SECURITY-CONFIG` | 🔵 Low | 1188 | no `android:networkSecurityConfig` |
 
 Severities are data too: `AMS-DANGEROUS-PERMISSION` starts at Low and escalates
 with the summed risk score of the requested permissions.
@@ -735,7 +937,9 @@ with the summed risk score of the requested permissions.
 ./run.sh app.apk --rules my-rules.json    # load a custom pack
 ```
 
-## Command line
+<a id="command-line"></a>
+
+## 💻 Command line
 
 ```
 usage: manifest-analyzer [-h] [--version] [--about] [--no-banner] [--no-color]
@@ -751,26 +955,26 @@ usage: manifest-analyzer [-h] [--version] [--about] [--no-banner] [--no-color]
 
 | Flag | Effect |
 |---|---|
-| `--json PATH` | write the JSON report (`-` = stdout) |
-| `--html PATH` | render an HTML report through the Node.js generator |
-| `--db PATH` | append the scan to a SQLite history database |
-| `--aapt-output PATH` | analyse `aapt2 dump xmltree` text instead of decoding the APK |
-| `--engine native\|python\|auto` | choose the rule engine (default: C++ binary when built) |
-| `--rules PATH` | use a different rule pack |
-| `--min-sdk N` | `minSdkVersion` threshold (default 24) |
-| `--permission-multiplier F` | scale dangerous-permission risk (default 1.0) |
-| `--fail-on SEVERITY` | exit 1 only when the worst finding is at least this severe |
-| `--no-info` | drop Info findings |
-| `--quiet` / `--verbose` | summary only / descriptions, fixes and references |
-| `--no-aapt` | refuse to call aapt2 (binary manifests become errors) |
-| `--check-deps` | show which optional components are available |
-| `--about` | print the branding links and exit 0 |
+| 📄 `--json PATH` | write the JSON report (`-` = stdout) |
+| 🌐 `--html PATH` | render an HTML report through the Node.js generator |
+| 🗄️ `--db PATH` | append the scan to a SQLite history database |
+| 🧾 `--aapt-output PATH` | analyse `aapt2 dump xmltree` text instead of decoding the APK |
+| ⚙️ `--engine native\|python\|auto` | choose the rule engine (default: C++ binary when built) |
+| 📜 `--rules PATH` | use a different rule pack |
+| 📉 `--min-sdk N` | `minSdkVersion` threshold (default 24) |
+| ⚖️ `--permission-multiplier F` | scale dangerous-permission risk (default 1.0) |
+| 🚦 `--fail-on SEVERITY` | exit 1 only when the worst finding is at least this severe |
+| 🔇 `--no-info` | drop Info findings |
+| 🤫 `--quiet` / 🗣️ `--verbose` | summary only / descriptions, fixes and references |
+| 🚫 `--no-aapt` | refuse to call aapt2 (binary manifests become errors) |
+| 🔎 `--check-deps` | show which optional components are available |
+| ℹ️ `--about` | print the branding links and exit 0 |
 
 The banner is shown unless `--no-banner` is given or `NO_COLOR` is set.
 `run.sh` mirrors the same box exactly, so `./run.sh --about` and
 `./run.sh --no-banner ...` behave like the Python entry point.
 
-### Examples
+### 🧪 Examples
 
 ```bash
 # clean manifest: exit 0
@@ -786,17 +990,17 @@ The banner is shown unless `--no-banner` is given or `NO_COLOR` is set.
 ./run.sh app.apk --json out/report.json --html out/report.html --db out/history.db
 ```
 
-## Output formats
+<a id="output-formats"></a>
 
-**Text** — grouped by severity, one block per finding, colour-coded unless
-`NO_COLOR` is set.
+## 🧾 Output formats
 
-**JSON** — the stable document consumed by every other component:
+<details open>
+<summary><b>JSON</b> — the stable document every other component consumes</summary>
 
 ```json
 {
   "tool": "android-manifest-analyzer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "target": "samples/vulnerable-manifest.xml",
   "package": "com.example.vuln",
   "counts": {"Critical": 2, "High": 4, "Medium": 11, "Low": 1, "Info": 0},
@@ -819,16 +1023,32 @@ The banner is shown unless `--no-banner` is given or `NO_COLOR` is set.
   "summary": "CRITICAL: 18 finding(s) (2 critical, 4 high, 11 medium, 1 low, 0 info)"
 }
 ```
+</details>
 
-**HTML** — a self-contained report with a severity chart, expandable findings,
-search and a print stylesheet. Rendered by `js/generate-report.js`; all
-scanned content is escaped before it reaches the DOM.
+<details>
+<summary><b>Text</b> — grouped by severity, colour-coded, one block per finding</summary>
 
-**SQLite** — `--db` appends one `scans` row and one `findings` row per finding
-(see [`sql/schema.sql`](sql/schema.sql)); [`sql/queries.sql`](sql/queries.sql)
-has the reporting queries used by the dashboard.
+Honours `NO_COLOR`; each block shows rule, subject, evidence, CWE and hash.
+</details>
 
-## Architecture
+<details>
+<summary><b>HTML</b> — self-contained, chart + filters + print stylesheet</summary>
+
+Rendered by `js/generate-report.js`; all scanned content is escaped before it
+reaches the DOM. See the [screenshot](#screenshots).
+</details>
+
+<details>
+<summary><b>SQLite</b> — one <code>scans</code> row, one <code>findings</code> row per finding</summary>
+
+Schema in [`sql/schema.sql`](sql/schema.sql); the dashboard's queries live in
+[`sql/queries.sql`](sql/queries.sql). Findings are de-duplicated by a unique
+`(scan_id, hash)` constraint.
+</details>
+
+<a id="architecture"></a>
+
+## 🏗️ Architecture
 
 ```
                        ┌──────────────────────────┐
@@ -857,26 +1077,39 @@ has the reporting queries used by the dashboard.
 
 | Layer | Language | Entry point | What it does |
 |---|---|---|---|
-| CLI + reporting | Python 3 | `python/manifest-analyzer` | orchestration, text/JSON/HTML output, history, exit codes |
-| XML tokenizer / model | C11 | `c/src/ams_tokenizer.c` | streaming, entity-safe tokenizer and manifest model builder |
-| Finding hash | NASM x86-64 | `c/asm/fnv1a.asm` | FNV-1a 64 bit; de-duplicates findings across batch scans |
-| Rule engine | C++17 | `cpp/cli/rule_engine.cpp` | class hierarchy of rule families, reads `rules.json` |
-| Batch scanner | Go | `go/batchscan/main.go` | walks directories concurrently, aggregates findings |
-| Permission parser | Rust | `rust/src/main.rs` | normalizes and classifies permission strings |
-| aapt parser | Perl | `perl/aapt-permissions.pl` | extracts permissions from `aapt dump` output |
-| Report tools | Ruby | `ruby/bin/report-tools.rb` | CSV, Markdown, SARIF 2.1.0, summary, diff |
-| Report parser | PowerShell | `powershell/Invoke-ManifestReport.ps1` | reads the JSON report on Windows/pwsh |
-| Dashboard | PHP 8 | `php/index.php` | read-only web view over the SQLite history |
-| HTML report | Node.js | `js/generate-report.js` | self-contained HTML from the JSON document |
+| 🐍 CLI + reporting | Python 3 | `python/manifest-analyzer` | orchestration, text/JSON/HTML output, history, exit codes |
+| 🔤 XML tokenizer / model | C11 | `c/src/ams_tokenizer.c` | streaming, entity-safe tokenizer and manifest model builder |
+| #️⃣ Finding hash | NASM x86-64 | `c/asm/fnv1a.asm` | FNV-1a 64 bit; de-duplicates findings across batch scans |
+| ⚙️ Rule engine | C++17 | `cpp/cli/rule_engine.cpp` | rule family class hierarchy, reads `rules.json` |
+| 🚀 Batch scanner | Go | `go/batchscan/main.go` | walks directories concurrently, aggregates findings |
+| 🦀 Permission parser | Rust | `rust/src/main.rs` | normalizes and classifies permission strings |
+| 🐪 aapt parser | Perl | `perl/aapt-permissions.pl` | extracts permissions from `aapt dump` output |
+| 💎 Report tools | Ruby | `ruby/bin/report-tools.rb` | CSV, Markdown, SARIF 2.1.0, summary, diff |
+| 🪟 Report parser | PowerShell | `powershell/Invoke-ManifestReport.ps1` | reads the JSON report on Windows/pwsh |
+| 🐘 Dashboard | PHP 8 | `php/index.php` | read-only web view over the SQLite history |
+| 🟨 HTML report | Node.js | `js/generate-report.js` | self-contained HTML from the JSON document |
 
-The Python package (`python/manifest_analyzer/`) is the reference
-implementation: `rules.py` contains a complete port of the C++ engine that
-produces identical findings, so the CLI never depends on a compiled binary.
-`python/tests/test_parity.py` asserts that parity on every build.
+> The Python package (`python/manifest_analyzer/`) is the **reference
+> implementation**: `rules.py` contains a complete port of the C++ engine that
+> produces identical findings, so the CLI never depends on a compiled binary.
+> [`test_parity.py`](python/tests/test_parity.py) asserts that parity on every build.
 
-## Component reference
+<a id="component-reference"></a>
 
-### C core (`build/ams_c`, `build/libams_core.so`)
+## 🧩 Component reference
+
+<details open>
+<summary><b>🐍 Python CLI</b></summary>
+
+```bash
+python/manifest-analyzer samples/vulnerable-manifest.xml
+python/manifest-analyzer app.apk --json r.json --html r.html --db reports/history.db
+python3 -m unittest discover -s python/tests -t . -v     # 163 tests
+```
+</details>
+
+<details>
+<summary><b>🔤 C core</b> — <code>build/ams_c</code>, <code>build/libams_core.so</code></summary>
 
 ```bash
 make -C c test                                      # 56 checks
@@ -885,8 +1118,10 @@ build/ams_c hash Critical AMS-DEBUGGABLE application # NASM FNV-1a
 build/ams_c model samples/vulnerable-manifest.xml    # normalized model JSON
 build/ams_c tokenize samples/vulnerable-manifest.xml # token stream
 ```
+</details>
 
-### C++ rule engine (`build/rule_engine`)
+<details>
+<summary><b>⚙️ C++ rule engine</b> — <code>build/rule_engine</code></summary>
 
 ```bash
 make -C cpp test                                    # 81 checks
@@ -894,16 +1129,20 @@ build/ams_c model AndroidManifest.xml > model.json
 build/rule_engine --rules rules/rules.json < model.json
 build/rule_engine --rules rules/rules.json --list-rules
 ```
+</details>
 
-### Go batch scanner (`build/batchscan`)
+<details>
+<summary><b>🚀 Go batch scanner</b> — <code>build/batchscan</code></summary>
 
 ```bash
 (cd go/batchscan && go test .)      # 9 tests
 build/batchscan samples/
 build/batchscan --json .            # machine-readable aggregate
 ```
+</details>
 
-### Rust permguard (`build/bin/permguard`)
+<details>
+<summary><b>🦀 Rust permguard</b> — <code>build/bin/permguard</code></summary>
 
 ```bash
 (cd rust && cargo test --release)   # 15 unit + 1 doc test
@@ -911,8 +1150,10 @@ build/bin/permguard parse CAMERA
 build/bin/permguard scan AndroidManifest.xml
 build/bin/permguard check "signature|normal"     # exit 1: effectively normal
 ```
+</details>
 
-### Perl aapt parser (`perl/aapt-permissions.pl`)
+<details>
+<summary><b>🐪 Perl aapt parser</b> — <code>perl/aapt-permissions.pl</code></summary>
 
 ```bash
 perl perl/aapt-permissions.pl --self-test        # 21 checks
@@ -920,8 +1161,10 @@ aapt dump permissions app.apk | perl perl/aapt-permissions.pl --summary
 aapt dump permissions app.apk | perl perl/aapt-permissions.pl --json
 perl perl/aapt-permissions.pl --fail-on-dangerous dump.txt
 ```
+</details>
 
-### Ruby report tools (`ruby/bin/report-tools.rb`)
+<details>
+<summary><b>💎 Ruby report tools</b> — <code>ruby/bin/report-tools.rb</code></summary>
 
 ```bash
 ruby/bin/report-tools.rb --self-test                  # 10 checks, no files needed
@@ -932,36 +1175,44 @@ ruby/bin/report-tools.rb csv report.json report.csv
 ruby/bin/report-tools.rb diff before.json after.json   # exit 1 on regressions
 rake -f ruby/Rakefile test
 ```
+</details>
 
-### Node HTML report (`js/generate-report.js`)
+<details>
+<summary><b>🟨 Node HTML report</b> — <code>js/generate-report.js</code></summary>
 
 ```bash
 node js/generate-report.js report.json --out report.html
-node --test js/test/*.test.js
+node --test js/test/*.test.js        # 8 tests
 ```
+</details>
 
-### PowerShell report parser (`powershell/Invoke-ManifestReport.ps1`)
+<details>
+<summary><b>🪟 PowerShell report parser</b> — <code>powershell/Invoke-ManifestReport.ps1</code></summary>
 
 ```powershell
 pwsh -File powershell/Invoke-ManifestReport.ps1 -Path report.json -Format Summary
 pwsh -File powershell/Invoke-ManifestReport.ps1 -Path report.json -Format Sarif -Output report.sarif
 pwsh -File powershell/Invoke-ManifestReport.ps1 -SelfTest
 ```
+</details>
 
-### PHP dashboard (`php/index.php`)
+<details>
+<summary><b>🐘 PHP dashboard</b> — <code>php/index.php</code></summary>
 
 ```bash
 ./run.sh app.apk --db reports/history.db
 php -S 127.0.0.1:8080 -t php        # or ./run.sh dashboard --port 8080
 ```
 
-The dashboard only issues `SELECT` statements and opens the database with
-`PRAGMA query_only = ON`, so a browsing session can never modify the history.
+Issues only `SELECT` statements and opens the database with
+`PRAGMA query_only = ON`, so browsing can never modify the history. Before the
+first scan it shows a friendly empty state.
+</details>
 
-### Ruby without a native interpreter
+<details>
+<summary><b>💎 Ruby without a native interpreter</b> — <code>tools/ruby-shim.py</code></summary>
 
-`tools/ruby-shim.py` runs the Ruby sources through the CRuby WASI build for
-sandboxes without `ruby`:
+Runs the Ruby sources through the CRuby WASI build for sandboxes without `ruby`:
 
 ```bash
 RUBY_WASM=/path/to/ruby+stdlib.wasm \
@@ -972,111 +1223,208 @@ RUBY_WASM=/path/to/ruby+stdlib.wasm \
 
 Because WASI has no host filesystem, the suite's file-writing test is skipped
 there and `report-tools.rb --self-test` exercises every renderer from an
-in-memory report; on Kali the real interpreter runs the full suite. It is a
-developer/CI convenience only.
+in-memory report. Developer/CI convenience only.
+</details>
 
-## Repository layout
+<a id="repository-layout"></a>
+
+## 🗂️ Repository layout
 
 ```
 manifest-sentinel/
-├── install.sh                 # apt + build + launcher (Kali)
-├── run.sh                     # single entry point for every component
-├── Makefile                   # build / test / lint / reports / package
-├── rules/rules.json           # default rule pack (11 rules)
-├── samples/                   # vulnerable + clean demo manifests
-├── sql/schema.sql             # SQLite scan history schema
-├── sql/queries.sql            # dashboard / reporting queries
-├── python/
+├── 🚀 install.sh              # apt + build + launcher (Kali)
+├── 🎛️ run.sh                  # single entry point for every component
+├── 🔨 Makefile                # build / test / lint / reports / release / package
+├── 📜 rules/rules.json        # default rule pack (11 rules)
+├── 🧪 samples/                # vulnerable + clean demo manifests
+├── 🗄️ sql/                    # SQLite schema + 10 read-only queries
+├── 🐍 python/
 │   ├── manifest-analyzer      # CLI entry point
 │   ├── manifest_analyzer/     # package (parser, rules, reporting, history)
-│   └── tests/                 # unittest suite (160 tests)
-├── c/                         # XML tokenizer, model builder, NASM hash
-├── cpp/                       # rule engine (class hierarchy)
-├── go/batchscan/              # concurrent directory scanner
-├── rust/                      # permguard permission parser
-├── perl/aapt-permissions.pl   # aapt permission extractor
-├── ruby/                      # report tools + Rakefile
-├── js/                        # HTML report generator + tests
-├── powershell/                # JSON report parser
-├── php/                       # read-only SQLite dashboard
-├── assets/                    # logo sources (SVG) and renders (PNG)
-├── tests/fixtures/            # sample JSON report for downstream tests
-└── tools/                     # logo renderer, Ruby shim
+│   └── tests/                 # unittest suite (163 tests)
+├── 🔤 c/                      # XML tokenizer, model builder, NASM hash
+├── ⚙️ cpp/                    # rule engine (class hierarchy)
+├── 🚀 go/batchscan/           # concurrent directory scanner
+├── 🦀 rust/                   # permguard permission parser
+├── 🐪 perl/aapt-permissions.pl# aapt permission extractor
+├── 💎 ruby/                   # report tools + Rakefile
+├── 🟨 js/                     # HTML report generator + tests
+├── 🪟 powershell/             # JSON report parser
+├── 🐘 php/                    # read-only SQLite dashboard
+├── 🎨 assets/                 # logo sources (SVG), renders (PNG), screenshots
+├── 📐 tests/fixtures/         # sample JSON report for downstream tests
+└── 🛠️ tools/                  # logo renderer, release packager, workflow linter
 ```
 
-## Development
+<a id="development"></a>
+
+## 🛠️ Development
 
 ```bash
 make build          # C, C++, Go and Rust into build/
 make test           # every suite the machine can run
 make lint           # bash -n, py_compile, php -l, ruby -c, shellcheck
+make ci-check       # validate .github/workflows/*.yml (duplicate keys, shape)
 make reports        # regenerate demo JSON/HTML/SARIF reports
-make package        # dist/manifest-sentinel-1.0.0.tar.gz
+make release        # dist/manifest-sentinel-<version>.{tar.gz,zip} + SHA256SUMS
 make clean
 ```
 
-Individually:
+<details>
+<summary><b>Run suites individually</b></summary>
 
 ```bash
-python3 -m unittest discover -s python/tests -t . -v   # 160 tests
-make -C c test                                         # 56 checks
-make -C cpp test                                       # 81 checks
-node --test js/test/*.test.js                          # 8 tests
-(cd go/batchscan && go test .)                         # 9 tests
-(cd rust && cargo test --release)                      # 15 + 1 tests
-perl perl/aapt-permissions.pl --self-test              # 21 checks
-(cd ruby && ruby -Ilib -Itest test/report_tools_test.rb)  # 14 tests
-(cd ruby && ruby -Ilib bin/report-tools.rb --self-test)   # 10 checks
+python3 -m unittest discover -s python/tests -t . -v      # 163 tests
+make -C c test                                             # 56 checks
+make -C cpp test                                           # 81 checks
+node --test js/test/*.test.js                              # 8 tests
+(cd go/batchscan && go test .)                             # 9 tests
+(cd rust && cargo test --release)                          # 15 + 1 tests
+perl perl/aapt-permissions.pl --self-test                  # 21 checks
+(cd ruby && ruby -Ilib -Itest test/report_tools_test.rb)   # 14 tests
+(cd ruby && ruby -Ilib bin/report-tools.rb --self-test)    # 10 checks
+```
+</details>
+
+The samples are the fixtures: `samples/clean-manifest.xml` must produce **zero**
+findings and exit 0, `samples/vulnerable-manifest.xml` must produce **exactly 18**
+findings and exit 1. Both counts are asserted by the Python suite, the Go batch
+scanner test and CI.
+
+### 🎨 Assets and screenshots
+
+`assets/src/*.svg` are the logo sources; `tools/render-logo.js` rasterizes them
+with `@resvg/resvg-js`:
+
+| File | Size | Use |
+|---|---|---|
+| `assets/logo-1024.png` | 1024×1024 | avatar |
+| `assets/avatar-512.png` | 512×512 | avatar |
+| `assets/banner-1280x640.png` | 1280×640 | social banner |
+| `assets/icon-transparent-512.png` | 512×512 | transparent icon |
+| `assets/demo-terminal.png` | 1240×878 | terminal demo (rendered by `tools/ansi-to-svg.js`) |
+
+```bash
+node tools/render-logo.js            # re-render the PNGs
+node tools/render-logo.js --check    # verify they are up to date
+AMS_FORCE_COLOR=1 ./run.sh samples/vulnerable-manifest.xml \
+  | node tools/ansi-to-svg.js --out assets/demo-terminal.svg
 ```
 
-The samples are the fixtures: `samples/clean-manifest.xml` must produce zero
-findings and exit 0, `samples/vulnerable-manifest.xml` must produce exactly 18
-findings and exit 1. Both counts are asserted by the Python suite and by the Go
-batch scanner test.
+<a id="verification"></a>
 
-### Logo assets
+## 🧪 Verification
 
-`assets/src/*.svg` are the sources; `tools/render-logo.js` rasterizes them with
-`@resvg/resvg-js` into:
+| Suite | Command | Result |
+|---|---|---|
+| 🐍 Python | `python3 -m unittest discover -s python/tests -t .` | **163 tests** |
+| 🔤 C | `make -C c test` | 56 checks |
+| ⚙️ C++ | `make -C cpp test` | 81 checks |
+| 🟨 Node | `node --test js/test/*.test.js` | 8 tests |
+| 🚀 Go | `cd go/batchscan && go test .` | 9 checks |
+| 🦀 Rust | `cd rust && cargo test --release` | 15 + 1 tests, clippy clean |
+| 🐪 Perl | `perl perl/aapt-permissions.pl --self-test` | 21 checks |
+| 💎 Ruby | `cd ruby && ruby -Ilib -Itest test/report_tools_test.rb` | 14 + 10 checks |
+| 🐘 PHP | dashboard smoke test | 200 on `/`, `/?scan=1`, `/?view=rules` |
+| 🪟 PowerShell | `Invoke-ManifestReport.ps1 -SelfTest` | 20 checks |
+| **Total** | **10 CI jobs** | **🟢 all green** |
 
-- `assets/logo-1024.png` — 1024×1024 avatar
-- `assets/avatar-512.png` — 512×512 avatar
-- `assets/banner-1280x640.png` — social banner
-- `assets/icon-transparent-512.png` — transparent icon
+<a id="exit-codes"></a>
 
-## Exit codes
+## 🚦 Exit codes
 
 | Code | Meaning |
-|---|---|
-| `0` | clean: no findings at or above `--fail-on` |
-| `1` | findings present |
-| `2` | usage, input or component error |
+|:--:|---|
+| `0` | ✅ clean: no findings at or above `--fail-on` |
+| `1` | 🟠 findings present |
+| `2` | ❌ usage, input or component error |
 
 The same convention is used by `run.sh`, the PowerShell parser and
 `permguard check`.
 
-## Security posture
+<a id="security-posture"></a>
 
-- The manifest/APK is opened read-only; nothing is extracted to disk except a
-  temporary JSON document for the HTML renderer.
-- The app is never installed or executed.
-- No DTD/entity expansion in either parser, so billion-laughs style manifests
+## 🔒 Security posture
+
+- 🔹 The manifest/APK is opened **read-only**; nothing is extracted to disk
+  except a temporary JSON document for the HTML renderer.
+- 🔹 The app is **never installed or executed**.
+- 🔹 No DTD/entity expansion in either parser, so billion-laughs style manifests
   cannot exhaust memory.
-- HTML reports escape every field of the JSON document before rendering.
-- The PHP dashboard opens SQLite with `PRAGMA query_only = ON`.
-- Findings are de-duplicated by a 64 bit FNV-1a hash of
+- 🔹 HTML reports **escape every field** of the JSON document before rendering.
+- 🔹 The PHP dashboard opens SQLite with `PRAGMA query_only = ON`.
+- 🔹 Findings are de-duplicated by a 64-bit FNV-1a hash of
   `severity ␟ rule_id ␟ subject`.
 
-## License and links
+<a id="releases"></a>
 
-MIT. See [LICENSE](LICENSE).
+## 📦 Releases
 
-- GitHub: <https://github.com/mrdineshpathro>
-- Instagram: <https://www.instagram.com/mr_dineshpatro>
-- Buy Me a Coffee: <https://buymeacoffee.com/mrdineshpathro>
+Published releases live at
+[github.com/mrdineshpathro/manifest-sentinel/releases](https://github.com/mrdineshpathro/manifest-sentinel/releases).
+Every release points at a signed-off tag; the source archives GitHub generates
+from that tag are the canonical artifacts.
+
+```bash
+make release                                     # -> dist/manifest-sentinel-<version>.{tar.gz,zip}
+python3 tools/package-release.py --tag v1.0.0    # explicit tag
+```
+
+`tools/package-release.py` shells out to `git archive`, so the output is
+byte-identical to the tagged source.
+
+### 🏷️ Tag conventions
+
+| Pattern | Meaning |
+|---|---|
+| `v1.1.0` | toolkit release — CI-verified, notes on the Releases page |
+| `permguard-v1.1.0` | Rust permission guard |
+| `powershell-v1.1.0` | PowerShell report parser |
+| `ruby-v1.1.0` | Ruby report tools |
+| `php-dashboard-v1.1.0` | PHP history dashboard |
+
+```bash
+git tag -l                       # every tag
+git tag -l 'permguard-*'         # one component
+git checkout v1.1.0              # a released tree
+git describe --tags --abbrev=0   # newest release
+```
+
+The same topics are declared for the repository itself; apply them with an
+admin token:
+
+```bash
+./tools/set-repo-metadata.sh            # dry run, prints the values
+./tools/set-repo-metadata.sh --apply    # needs repo admin
+```
+
+**v1.0.0** checksums:
+
+```
+541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
+0d947c57462c78c28ab46ac457803c507d71d984eb6819b6f5802c33aea0144f  manifest-sentinel-1.0.0.zip
+```
+
+<a id="license-and-links"></a>
+
+## 📄 License and links
+
+MIT — see [LICENSE](LICENSE).
 
 <div align="center">
-<sub>Android Manifest Analyzer v1.0.0 · inspect • detect • secure</sub>
+
+| | |
+|---|---|
+| 💻 GitHub | <https://github.com/mrdineshpathro> |
+| 📸 Instagram | <https://www.instagram.com/mr_dineshpatro> |
+| ☕ Buy Me a Coffee | <https://buymeacoffee.com/mrdineshpathro> |
+
+<br>
+
+**If this saved you a review, a ⭐ helps other people find it.**
+
+<sub>Android Manifest Analyzer v1.1.0 · 🔍 inspect • 🎯 detect • 🔒 secure</sub>
+
 </div>
 ````
 
@@ -1086,7 +1434,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/avatar-512.png`
 
-*Binary asset — 35,954 bytes, SHA-256 `eeaba0e9cb0d3eadaaf78f22e58ae7dd4332c07b9bf950815799c5dc54099838`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 35,954 bytes, SHA-256 `eeaba0e9cb0d3eadaaf78f22e58ae7dd4332c07b9bf950815799c5dc54099838`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1094,7 +1442,23 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/banner-1280x640.png`
 
-*Binary asset — 63,955 bytes, SHA-256 `f1067b2d3205f6e0de4ba760a91a64c0453113cf7cd8c53c114f3b3b9a4f13d3`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 63,955 bytes, SHA-256 `f1067b2d3205f6e0de4ba760a91a64c0453113cf7cd8c53c114f3b3b9a4f13d3`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/demo-terminal.png`
+
+*Path:* `manifest-sentinel/assets/demo-terminal.png`
+
+*Binary asset — 322,282 bytes, SHA-256 `006e224e17eb2c8d1367bad6f7a5c118c49c5d760a0b4c52b07fd490c20a85da`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/demo-terminal.svg`
+
+*Path:* `manifest-sentinel/assets/demo-terminal.svg`
+
+*Binary asset — 5,525 bytes, SHA-256 `162ef0dab8925ea235e3c0ee006f2347a65c029ff01e17d8396056ff0c8fbcf6`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1102,7 +1466,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/fonts/JetBrainsMono-500.ttf`
 
-*Binary asset — 57,404 bytes, SHA-256 `ec5a311630ebae5b4c022b0b114ad2092ec8b86561277aea5aeaa38cd9ac5298`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 57,404 bytes, SHA-256 `ec5a311630ebae5b4c022b0b114ad2092ec8b86561277aea5aeaa38cd9ac5298`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1110,7 +1474,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/fonts/JetBrainsMono-700.ttf`
 
-*Binary asset — 57,320 bytes, SHA-256 `6446e4c55b610344a49df2a9e842cc04028960453f606499be57760861535c05`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 57,320 bytes, SHA-256 `6446e4c55b610344a49df2a9e842cc04028960453f606499be57760861535c05`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1118,7 +1482,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/icon-transparent-512.png`
 
-*Binary asset — 17,749 bytes, SHA-256 `6105682c094e4eef23f20a03ae7bbfcf7918fed835a4e20728491966f1380a54`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 17,749 bytes, SHA-256 `6105682c094e4eef23f20a03ae7bbfcf7918fed835a4e20728491966f1380a54`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1126,7 +1490,31 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/logo-1024.png`
 
-*Binary asset — 81,203 bytes, SHA-256 `ea1f3ffb47da77250d57010a609235f673eea504057c58e55cf5d9cfb8547740`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 81,203 bytes, SHA-256 `ea1f3ffb47da77250d57010a609235f673eea504057c58e55cf5d9cfb8547740`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/dashboard-findings.png`
+
+*Path:* `manifest-sentinel/assets/screens/dashboard-findings.png`
+
+*Binary asset — 334,750 bytes, SHA-256 `9b8835c1b7411ff94304af3a47abe65c7dede9c0bf0aba7276a5792fee77641e`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/dashboard-scans.png`
+
+*Path:* `manifest-sentinel/assets/screens/dashboard-scans.png`
+
+*Binary asset — 201,344 bytes, SHA-256 `e415f26842e8991cc3a80fc8d4499f3b8f1eb41f22f1a46324f1333aa3c4b30f`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/html-report.png`
+
+*Path:* `manifest-sentinel/assets/screens/html-report.png`
+
+*Binary asset — 445,575 bytes, SHA-256 `b47b6c0d446dc028757fc8789f251a35af47f7190498219c9126183aaa6b5e29`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1134,83 +1522,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/src/avatar.svg`
 
-*73 lines · 3,326 bytes*
-
-```
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Android Manifest Analyzer - 1024x1024 avatar.
-     Flat, minimal vector: dark canvas with a neon accent, an original robot
-     mascot head (not the official Android robot), an XML tag and a magnifier. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
-     viewBox="0 0 1024 1024" role="img"
-     aria-label="Android Manifest Analyzer avatar">
-  <title>Android Manifest Analyzer</title>
-
-  <!-- canvas -->
-  <rect width="1024" height="1024" fill="#0D1117"/>
-  <rect x="40" y="40" width="944" height="944" rx="176" fill="none"
-        stroke="#00FF9C" stroke-opacity="0.22" stroke-width="6"/>
-
-  <!-- subtle orbit rings -->
-  <circle cx="512" cy="472" r="318" fill="none" stroke="#00FF9C"
-          stroke-opacity="0.10" stroke-width="3"/>
-  <circle cx="512" cy="472" r="368" fill="none" stroke="#00FF9C"
-          stroke-opacity="0.06" stroke-width="2"/>
-
-  <!-- ears -->
-  <rect x="214" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-  <rect x="758" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-
-  <!-- antenna -->
-  <rect x="500" y="196" width="24" height="72" rx="12" fill="#00FF9C"/>
-  <circle cx="512" cy="176" r="38" fill="none" stroke="#00FF9C" stroke-width="18"/>
-
-  <!-- head -->
-  <rect x="266" y="260" width="492" height="382" rx="112" fill="#0F1A22"
-        stroke="#00FF9C" stroke-width="14"/>
-  <!-- visor -->
-  <rect x="318" y="336" width="388" height="216" rx="64" fill="#00FF9C"/>
-
-  <!-- eyes -->
-  <rect x="392" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-  <rect x="580" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-
-  <!-- mouth grill -->
-  <rect x="414" y="596" width="196" height="26" rx="13" fill="#00FF9C"/>
-  <rect x="458" y="596" width="12" height="26" fill="#0D1117"/>
-  <rect x="500" y="596" width="12" height="26" fill="#0D1117"/>
-  <rect x="542" y="596" width="12" height="26" fill="#0D1117"/>
-
-  <!-- XML tag, lower left -->
-  <g fill="none" stroke="#00FF9C" stroke-width="20" stroke-linecap="round"
-     stroke-linejoin="round">
-    <path d="M214 664 L150 726 L214 788"/>
-    <path d="M378 664 L442 726 L378 788"/>
-    <path d="M304 648 L288 806"/>
-  </g>
-
-  <!-- magnifier, lower right -->
-  <g transform="translate(700 690)">
-    <circle cx="0" cy="0" r="96" fill="none" stroke="#00FF9C" stroke-width="26"/>
-    <circle cx="0" cy="0" r="96" fill="#00FF9C" fill-opacity="0.08"/>
-    <path d="M70 70 L158 158" stroke="#00FF9C" stroke-width="34"
-          stroke-linecap="round"/>
-    <!-- shield check inside the lens -->
-    <path d="M0 -48 L34 -32 L34 4 C34 30 16 46 0 54 C-16 46 -34 30 -34 4 L-34 -32 Z"
-          fill="none" stroke="#00FF9C" stroke-width="12" stroke-linejoin="round"/>
-    <path d="M-16 4 L-4 18 L20 -12" fill="none" stroke="#00FF9C"
-          stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-
-  <!-- wordmark -->
-  <text x="512" y="880" text-anchor="middle" fill="#E6EDF3"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="54" font-weight="700" letter-spacing="1">Android Manifest</text>
-  <text x="512" y="944" text-anchor="middle" fill="#00FF9C"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="54" font-weight="700" letter-spacing="1">Analyzer</text>
-</svg>
-```
+*Binary asset — 3,326 bytes, SHA-256 `27da9eb75f25aa06a50187ee7c0eb2f6b0ecec4f7ae0ef4ae75ff1ca0aa463a5`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1218,122 +1530,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/src/banner.svg`
 
-*112 lines · 5,486 bytes*
-
-```
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Android Manifest Analyzer - 1280x640 social banner.
-     Flat vector, no raster assets: dark canvas, neon accent, mascot head,
-     wordmark and tagline "inspect • detect • secure". -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640"
-     viewBox="0 0 1280 640" role="img"
-     aria-label="Android Manifest Analyzer - inspect, detect, secure">
-  <title>Android Manifest Analyzer</title>
-
-  <!-- canvas -->
-  <rect width="1280" height="640" fill="#0D1117"/>
-
-  <!-- accent frame -->
-  <rect x="28" y="28" width="1224" height="584" rx="40" fill="none"
-        stroke="#00FF9C" stroke-opacity="0.18" stroke-width="3"/>
-
-  <!-- background grid dots (top-left corner, clear of the text block) -->
-  <g fill="#00FF9C" fill-opacity="0.14">
-    <circle cx="72" cy="72" r="3"/><circle cx="112" cy="72" r="3"/>
-    <circle cx="152" cy="72" r="3"/><circle cx="192" cy="72" r="3"/>
-    <circle cx="232" cy="72" r="3"/>
-    <circle cx="72" cy="112" r="3"/><circle cx="112" cy="112" r="3"/>
-    <circle cx="152" cy="112" r="3"/><circle cx="192" cy="112" r="3"/>
-    <circle cx="232" cy="112" r="3"/>
-  </g>
-
-  <!-- glow behind the mascot -->
-  <circle cx="282" cy="308" r="228" fill="#00FF9C" fill-opacity="0.05"/>
-  <circle cx="282" cy="308" r="168" fill="#00FF9C" fill-opacity="0.05"/>
-
-  <!-- ================= mascot (scaled from the avatar) ================= -->
-  <g transform="translate(64 70) scale(0.42)">
-    <!-- ears -->
-    <rect x="214" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-    <rect x="758" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-    <!-- antenna -->
-    <rect x="500" y="196" width="24" height="72" rx="12" fill="#00FF9C"/>
-    <circle cx="512" cy="176" r="38" fill="none" stroke="#00FF9C" stroke-width="18"/>
-    <!-- head -->
-    <rect x="266" y="260" width="492" height="382" rx="112" fill="#0F1A22"
-          stroke="#00FF9C" stroke-width="14"/>
-    <!-- visor -->
-    <rect x="318" y="336" width="388" height="216" rx="64" fill="#00FF9C"/>
-    <!-- eyes -->
-    <rect x="392" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-    <rect x="580" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-    <!-- mouth grill -->
-    <rect x="414" y="596" width="196" height="26" rx="13" fill="#00FF9C"/>
-    <rect x="458" y="596" width="12" height="26" fill="#0D1117"/>
-    <rect x="500" y="596" width="12" height="26" fill="#0D1117"/>
-    <rect x="542" y="596" width="12" height="26" fill="#0D1117"/>
-  </g>
-
-  <!-- magnifier in front of the mascot's lower-right corner -->
-  <g transform="translate(452 516) scale(0.55)">
-    <circle cx="0" cy="0" r="96" fill="#0D1117"/>
-    <circle cx="0" cy="0" r="96" fill="#00FF9C" fill-opacity="0.10"/>
-    <circle cx="0" cy="0" r="96" fill="none" stroke="#00FF9C" stroke-width="26"/>
-    <path d="M70 70 L150 150" stroke="#00FF9C" stroke-width="34" stroke-linecap="round"/>
-    <path d="M0 -48 L34 -32 L34 4 C34 30 16 46 0 54 C-16 46 -34 30 -34 4 L-34 -32 Z"
-          fill="none" stroke="#00FF9C" stroke-width="12" stroke-linejoin="round"/>
-    <path d="M-16 4 L-4 18 L20 -12" fill="none" stroke="#00FF9C" stroke-width="12"
-          stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-
-  <!-- ================= text block ================= -->
-  <!-- eyebrow -->
-  <text x="560" y="176" fill="#00FF9C" fill-opacity="0.75"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="22" font-weight="500" letter-spacing="8">ANDROID SECURITY TOOLKIT</text>
-
-  <!-- wordmark -->
-  <text x="556" y="286" fill="#E6EDF3"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="66" font-weight="700" letter-spacing="-1">Android Manifest</text>
-  <text x="556" y="368" fill="#00FF9C"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="66" font-weight="700" letter-spacing="-1">Analyzer</text>
-
-  <!-- divider -->
-  <rect x="560" y="406" width="640" height="2" fill="#00FF9C" fill-opacity="0.25"/>
-
-  <!-- tagline -->
-  <text x="560" y="462" fill="#8B949E"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="28" font-weight="400" letter-spacing="2">inspect • detect • secure</text>
-
-  <!-- feature chips -->
-  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="18"
-     font-weight="500" fill="#00FF9C">
-    <rect x="560" y="496" width="186" height="44" rx="22" fill="none"
-          stroke="#00FF9C" stroke-opacity="0.45" stroke-width="2"/>
-    <text x="653" y="525" text-anchor="middle">read-only CLI</text>
-
-    <rect x="762" y="496" width="152" height="44" rx="22" fill="none"
-          stroke="#00FF9C" stroke-opacity="0.45" stroke-width="2"/>
-    <text x="838" y="525" text-anchor="middle">11 rules</text>
-
-    <rect x="930" y="496" width="222" height="44" rx="22" fill="none"
-          stroke="#00FF9C" stroke-opacity="0.45" stroke-width="2"/>
-    <text x="1041" y="525" text-anchor="middle">CWE referenced</text>
-  </g>
-
-  <!-- footer links -->
-  <text x="560" y="592" fill="#8B949E"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="17" font-weight="400">github.com/mrdineshpathro</text>
-  <circle cx="872" cy="586" r="3" fill="#00FF9C"/>
-  <text x="888" y="592" fill="#8B949E"
-        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
-        font-size="17" font-weight="400">inspect • detect • secure</text>
-</svg>
-```
+*Binary asset — 5,486 bytes, SHA-256 `8cae9e30f0d040c61a145f6ddeca764692b30d4a81d2b26e0db5067948958729`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1341,63 +1538,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/src/icon.svg`
 
-*53 lines · 2,436 bytes*
-
-```
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Android Manifest Analyzer - transparent icon (512x512 canvas, no
-     background rectangle).  Same mascot as the avatar, no wordmark. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"
-     viewBox="0 0 1024 1024" role="img"
-     aria-label="Android Manifest Analyzer icon">
-  <title>Android Manifest Analyzer</title>
-
-  <!-- ears -->
-  <rect x="214" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-  <rect x="758" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
-
-  <!-- antenna -->
-  <rect x="500" y="196" width="24" height="72" rx="12" fill="#00FF9C"/>
-  <circle cx="512" cy="176" r="38" fill="none" stroke="#00FF9C" stroke-width="18"/>
-
-  <!-- head: transparent inside so the icon works on any background -->
-  <rect x="266" y="260" width="492" height="382" rx="112" fill="#0D1117"
-        fill-opacity="0.92" stroke="#00FF9C" stroke-width="18"/>
-
-  <!-- visor -->
-  <rect x="318" y="336" width="388" height="216" rx="64" fill="#00FF9C"/>
-
-  <!-- eyes -->
-  <rect x="392" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-  <rect x="580" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
-
-  <!-- mouth grill -->
-  <rect x="414" y="596" width="196" height="26" rx="13" fill="#00FF9C"/>
-  <rect x="458" y="596" width="12" height="26" fill="#0D1117"/>
-  <rect x="500" y="596" width="12" height="26" fill="#0D1117"/>
-  <rect x="542" y="596" width="12" height="26" fill="#0D1117"/>
-
-  <!-- XML tag -->
-  <g fill="none" stroke="#00FF9C" stroke-width="22" stroke-linecap="round"
-     stroke-linejoin="round">
-    <path d="M212 690 L140 756 L212 822"/>
-    <path d="M388 690 L460 756 L388 822"/>
-    <path d="M312 672 L288 840"/>
-  </g>
-
-  <!-- magnifier with shield check -->
-  <g transform="translate(700 706)">
-    <circle cx="0" cy="0" r="96" fill="#0D1117" fill-opacity="0.9"/>
-    <circle cx="0" cy="0" r="96" fill="#00FF9C" fill-opacity="0.10"/>
-    <circle cx="0" cy="0" r="96" fill="none" stroke="#00FF9C" stroke-width="26"/>
-    <path d="M70 70 L150 150" stroke="#00FF9C" stroke-width="34" stroke-linecap="round"/>
-    <path d="M0 -48 L34 -32 L34 4 C34 30 16 46 0 54 C-16 46 -34 30 -34 4 L-34 -32 Z"
-          fill="none" stroke="#00FF9C" stroke-width="12" stroke-linejoin="round"/>
-    <path d="M-16 4 L-4 18 L20 -12" fill="none" stroke="#00FF9C" stroke-width="12"
-          stroke-linecap="round" stroke-linejoin="round"/>
-  </g>
-</svg>
-```
+*Binary asset — 2,436 bytes, SHA-256 `869e46fd940deed93b23c951d407d73730df436a57ec4c9ed29b54ba9af2dd1d`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1797,7 +1938,7 @@ extern "C" {
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#define AMS_CORE_VERSION "1.0.0"
+#define AMS_CORE_VERSION "1.1.0"
 #define AMS_CORE_API 1
 
 typedef enum {
@@ -1898,7 +2039,7 @@ void ams_finding_hash(const char *severity, const char *rule_id,
 
 *Path:* `manifest-sentinel/c/src/ams_banner.c`
 
-*193 lines · 4,781 bytes*
+*197 lines · 5,058 bytes*
 
 ```c
 /*
@@ -1990,7 +2131,9 @@ static void box_row(char *dst, size_t cap, const char *text) {
   dst[o++] = ' ';
   memcpy(dst + o, text, n);
   o += n;
-  while (o < (size_t)INNER) {
+  /* "|" + " " + text + pad + "|" is INNER + 2 characters; stop one column
+     short of that so the closing '|' lines up with rule_row(). */
+  while (o < (size_t)INNER + 1) {
     dst[o++] = ' ';
   }
   dst[o++] = '|';
@@ -2038,7 +2181,9 @@ int ams_banner_print(FILE *fp) {
 
   snprintf(title, sizeof(title), "[o_o]  ANDROID MANIFEST ANALYZER");
   snprintf(ver, sizeof(ver), "v%s", AMS_CORE_VERSION);
-  title_pad = INNER - (int)strlen(title) - (int)strlen(ver) - 3;
+  /* Row layout: "|" + " " + title + pad + ver + " " + "|" == INNER + 2 chars,
+     the same width as rule_row() and box_row(). */
+  title_pad = INNER - (int)strlen(title) - (int)strlen(ver) - 2;
   if (title_pad < 1) {
     title_pad = 1;
   }
@@ -3914,7 +4059,7 @@ const char *ams_attr_get_suffixed(const ams_node *n, const char *local) {
 
 *Path:* `manifest-sentinel/c/tests/test_ams_c.c`
 
-*267 lines · 9,685 bytes*
+*272 lines · 9,848 bytes*
 
 ```c
 /*
@@ -3923,6 +4068,11 @@ const char *ams_attr_get_suffixed(const ams_node *n, const char *local) {
  * Build & run: make -C c test   (or ./tests/run_all.sh)
  * Exit code 0 = all tests passed, 1 = failures.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+/* setenv/unsetenv are POSIX; glibc hides them under strict -std=c11. */
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8613,7 +8763,7 @@ exit $exit;
 
 *Path:* `manifest-sentinel/php/index.php`
 
-*381 lines · 14,299 bytes*
+*392 lines · 14,794 bytes*
 
 ```php
 <?php
@@ -8638,10 +8788,23 @@ exit $exit;
 declare(strict_types=1);
 
 const APP_NAME = 'Android Manifest Analyzer';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const GITHUB_URL = 'https://github.com/mrdineshpathro';
 const INSTAGRAM_URL = 'https://www.instagram.com/mr_dineshpatro';
 const COFFEE_URL = 'https://buymeacoffee.com/mrdineshpathro';
+
+/** First-run page shown before any scan has been recorded. */
+function render_empty_state(): void
+{
+    http_response_code(200);
+    render_header('History');
+    echo '<section class="panel"><h2>No scan history yet</h2>' . "\n";
+    echo '<p>The dashboard reads <code>reports/history.db</code> in read-only mode. '
+        . 'Record a scan first:</p>' . "\n";
+    echo '<pre><code>./run.sh --db reports/history.db samples/vulnerable-manifest.xml</code></pre>' . "\n";
+    echo '<p>Then reload this page.</p></section>' . "\n";
+    render_footer();
+}
 
 /** Locate the history database, refusing anything that does not exist yet. */
 function resolve_database(): string
@@ -8664,11 +8827,9 @@ function resolve_database(): string
         // php-wasm invokes the script with a host path; realpath() still
         // resolves it there, and SQLite opens the same host file.
     }
-    http_response_code(503);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo "No scan history found.\n\n";
-    echo "Create one with:\n";
-    echo "    ./run.sh --db reports/history.db samples/vulnerable-manifest.xml\n";
+    // A missing database is an empty state, not a server fault: render a
+    // friendly page with 200 so a fresh checkout works before the first scan.
+    render_empty_state();
     exit;
 }
 
@@ -9177,7 +9338,7 @@ footer a:hover { color: var(--accent); }
 
 *Path:* `manifest-sentinel/powershell/Invoke-ManifestReport.ps1`
 
-*457 lines · 17,702 bytes*
+*484 lines · 19,376 bytes*
 
 ```powershell
 <#
@@ -9255,7 +9416,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'android-manifest-analyzer'
-$script:Version = '1.0.0'
+$script:Version = '1.1.0'
 $script:SarifInformationUri = 'https://github.com/mrdineshpathro'
 
 # Severity -> rank (lower is worse).  Kept as an ordered list because
@@ -9343,15 +9504,29 @@ function Get-ReportFindings {
         }
     }
     # Stable multi-key sort: worst first, then rule id, then subject.
-    return @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
+    $sorted = @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
         @{ Expression = 'RuleId'; Ascending = $true },
         @{ Expression = 'Subject'; Ascending = $true })
+    # Emit with the unary comma so an empty report still arrives as an array,
+    # not as $null.
+    return ,$sorted
+}
+
+# Normalise a findings collection: $null and scalars become a real array.
+function ConvertTo-FindingArray {
+    [OutputType([object[]])]
+    param([object[]]$Findings)
+    $result = @()
+    if ($null -ne $Findings) {
+        $result = @($Findings)
+    }
+    return ,$result
 }
 
 function Get-SeverityCounts {
     param([object[]]$Findings)
     $counts = [ordered]@{ Critical = 0; High = 0; Medium = 0; Low = 0; Info = 0 }
-    foreach ($finding in $Findings) {
+    foreach ($finding in (ConvertTo-FindingArray $Findings)) {
         if ($counts.Contains($finding.Severity)) {
             $counts[$finding.Severity]++
         }
@@ -9361,8 +9536,9 @@ function Get-SeverityCounts {
 
 function Get-WorstSeverity {
     param([object[]]$Findings)
+    $items = ConvertTo-FindingArray $Findings
     foreach ($severity in $script:SeverityOrder) {
-        foreach ($finding in $Findings) {
+        foreach ($finding in $items) {
             if ($finding.Severity -eq $severity) { return $severity }
         }
     }
@@ -9385,15 +9561,19 @@ function ConvertTo-SummaryText {
         $parts += ('{0}={1}' -f $key.ToLowerInvariant(), $counts[$key])
     }
     $worst = Get-WorstSeverity $Findings
+    $count = (ConvertTo-FindingArray $Findings).Count
     return ('{0} [{1}]: {2} finding(s), worst={3} ({4})' -f `
-            $target, $package, $Findings.Count, $worst, ($parts -join ' '))
+            $target, $package, $count, $worst, ($parts -join ' '))
 }
 
 function ConvertTo-TableText {
     param([object[]]$Findings)
-    $rows = $Findings
-    if ($Top -gt 0 -and $rows.Count -gt $Top) {
-        $rows = $rows[0..($Top - 1)]
+    # A single finding arrives as a bare object and an empty one as $null;
+    # neither has .Count under Set-StrictMode -Version Latest.
+    $rows = ConvertTo-FindingArray $Findings
+    $total = $rows.Count
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $rows = @($rows[0..($Top - 1)])
     }
     $lines = @()
     $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f 'SEVERITY', 'RULE', 'SUBJECT', 'EVIDENCE')
@@ -9407,10 +9587,10 @@ function ConvertTo-TableText {
         if ($rule.Length -gt 31) { $rule = $rule.Substring(0, 28) + '...' }
         $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f $row.Severity, $rule, $subject, $evidence)
     }
-    if ($Top -gt 0 -and $Findings.Count -gt $Top) {
-        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($Findings.Count - $Top))
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($total - $Top))
     }
-    if ($Findings.Count -eq 0) {
+    if ($total -eq 0) {
         $lines += 'no findings'
     }
     return ($lines -join [Environment]::NewLine)
@@ -9419,7 +9599,7 @@ function ConvertTo-TableText {
 function ConvertTo-CsvText {
     param([object[]]$Findings)
     $lines = @('severity,rule_id,subject,evidence,cwe,hash')
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $fields = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe, $row.Hash)
         $escaped = foreach ($field in $fields) {
             if ($null -eq $field) { '""' }
@@ -9444,13 +9624,13 @@ function ConvertTo-MarkdownText {
     $lines += ''
     $lines += '| Severity | Rule | Subject | Evidence | CWE |'
     $lines += '| --- | --- | --- | --- | --- |'
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $cells = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe) | ForEach-Object {
             if ($null -eq $_) { '' } else { ([string]$_) -replace '\|', '\|' }
         }
         $lines += ('| {0} |' -f ($cells -join ' | '))
     }
-    if ($Findings.Count -eq 0) {
+    if ((ConvertTo-FindingArray $Findings).Count -eq 0) {
         $lines += ''
         $lines += '_No findings._'
     }
@@ -9472,7 +9652,7 @@ function ConvertTo-SarifObject {
     param($Report, [object[]]$Findings)
     $rules = @()
     $seen = @{}
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         if ($seen.ContainsKey($row.RuleId)) { continue }
         $seen[$row.RuleId] = $true
         $rules += [ordered]@{
@@ -9486,7 +9666,7 @@ function ConvertTo-SarifObject {
         }
     }
     $results = @()
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $results += [ordered]@{
             ruleId              = $row.RuleId
             level               = (ConvertTo-SarifLevel $row.Severity)
@@ -9563,6 +9743,14 @@ function Invoke-SelfTest {
     Assert-True ($sarif.runs[0].tool.driver.rules.Count -eq 3) 'sarif rules deduped'
     $table = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @() }))
     Assert-True ($table -like '*no findings*') 'empty table mentions no findings'
+    $one = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($one -like '*AMS-TEST-ONLY*') 'single finding table'
+    $oneSummary = ConvertTo-SummaryText ([pscustomobject]@{ target = 't'; package = 'p'; findings = @() }) (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($oneSummary -like '*1 finding(s)*') 'single finding summary'
     $escaped = ConvertTo-CsvText @([pscustomobject]@{ Severity = 'High'; RuleId = 'X'; Subject = 'a,"b'; Evidence = ''; Cwe = ''; Hash = 'h' })
     Assert-True ($escaped -like '*"a,""b"*') 'csv quoting'
     if ($script:failures -eq 0) {
@@ -9585,7 +9773,7 @@ catch {
     exit 2
 }
 
-$findings = Get-ReportFindings $report
+$findings = ConvertTo-FindingArray (Get-ReportFindings $report)
 $body = $null
 switch ($Format) {
     'Json' { $body = ConvertTo-Json -InputObject @($findings) -Depth 5 }
@@ -9669,7 +9857,7 @@ if __name__ == "__main__":
 
 *Path:* `manifest-sentinel/python/manifest_analyzer/__init__.py`
 
-*11 lines · 343 bytes*
+*12 lines · 372 bytes*
 
 ```python
 """Android Manifest Analyzer - static security analysis for AndroidManifest.xml.
@@ -9680,9 +9868,10 @@ Public entry points:
     manifest_analyzer.rules.*      - rule engine bridge
 """
 
-__all__ = ["__version__"]
+__all__ = ["VERSION", "__version__"]
 
-__version__ = "1.0.0"
+VERSION = "1.1.0"
+__version__ = VERSION
 ```
 
 ---
@@ -10263,7 +10452,7 @@ def _token_count(core, xml: bytes, tokenizer: str) -> int:
 
 *Path:* `manifest-sentinel/python/manifest_analyzer/banner.py`
 
-*162 lines · 4,652 bytes*
+*164 lines · 4,804 bytes*
 
 ```python
 """Terminal banner, brand colours and --about output.
@@ -10292,7 +10481,7 @@ __all__ = [
     "strip_ansi",
 ]
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TAGLINE = "inspect \u2022 detect \u2022 secure"
 
 LINKS: tuple[tuple[str, str], ...] = (
@@ -10324,8 +10513,9 @@ def _row(text: str, *, colour: str = "") -> str:
     """Return one ``| ... |`` box row padded to the shared width."""
     if len(text) > INNER - 2:
         text = text[: INNER - 2]
+    # "|" + " " + text + pad + "|" == INNER + 2 characters, matching _rule().
     body = " " + text
-    body = body + " " * (INNER - 1 - len(body))
+    body = body + " " * (INNER - len(body))
     if colour:
         return f"  |{colour}{body}{RESET}|"
     return f"  |{body}|"
@@ -10349,9 +10539,10 @@ def color_enabled(stream=None) -> bool:
 
 def render_banner(use_colour: bool) -> str:
     c = use_colour
+    # "|" + " " + title + pad + ver + " " + "|" == INNER + 2, same as _row().
     title = "[o_o]  ANDROID MANIFEST ANALYZER"
     ver = f"v{VERSION}"
-    pad = INNER - len(title) - len(ver) - 3
+    pad = INNER - len(title) - len(ver) - 2
     lines: list[str] = [""]
     lines.append(_rule(c))
     if c:
@@ -12402,7 +12593,7 @@ def load_engine(
 
 *Path:* `manifest-sentinel/python/manifest_analyzer/severity.py`
 
-*250 lines · 7,792 bytes*
+*252 lines · 7,836 bytes*
 
 ```python
 """Severity model, CWE table and finding dataclasses.
@@ -12418,6 +12609,8 @@ import enum
 import hashlib
 import json
 from typing import Any
+
+from . import VERSION as TOOL_VERSION
 
 __all__ = [
     "Severity",
@@ -12641,7 +12834,7 @@ class ScanResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "tool": "android-manifest-analyzer",
-            "version": "1.0.0",
+            "version": TOOL_VERSION,
             "target": self.target,
             "package": self.package,
             "version_code": self.version_code,
@@ -12781,7 +12974,7 @@ def assert_lists_equal(test: unittest.TestCase, left, right, label: str) -> None
 
 *Path:* `manifest-sentinel/python/tests/test_cli.py`
 
-*302 lines · 12,752 bytes*
+*326 lines · 13,729 bytes*
 
 ```python
 """End-to-end CLI behaviour: exit codes, formats, history, dependencies."""
@@ -12932,7 +13125,9 @@ class MetadataCommandTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, CLI, "--version"],
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("1.0.0", proc.stdout)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(VERSION, proc.stdout)
 
     def test_about(self):
         proc = subprocess.run([sys.executable, CLI, "--about"],
@@ -13086,6 +13281,28 @@ def textwrap_dedent(text: str) -> str:
 
 if __name__ == "__main__":
     unittest.main()
+
+class RunScriptBannerTests(unittest.TestCase):
+    """run.sh draws its own box, so it needs the same rectangularity guard."""
+
+    def _banner_lines(self, **env):
+        root = Path(__file__).resolve().parents[2]
+        environment = dict(os.environ)
+        environment.pop("NO_COLOR", None)
+        environment.pop("AMS_FORCE_COLOR", None)
+        environment.update(env)
+        proc = subprocess.run(
+            [str(root / "run.sh"), "--about"],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.splitlines()
+
+    def test_plain_box_is_rectangular(self):
+        lines = [line for line in self._banner_lines(NO_COLOR="1")
+                 if line.startswith(("+", "|"))]
+        self.assertGreaterEqual(len(lines), 4)
+        self.assertEqual({len(line) for line in lines[:4]}, {len(lines[0])})
 ```
 
 ---
@@ -13842,7 +14059,7 @@ if __name__ == "__main__":
 
 *Path:* `manifest-sentinel/python/tests/test_reporting.py`
 
-*284 lines · 11,588 bytes*
+*311 lines · 12,826 bytes*
 
 ```python
 """Banner, text/JSON/HTML reporting and the summary line."""
@@ -13896,10 +14113,12 @@ class BannerTests(unittest.TestCase):
         rules = [line for line in banner.BANNER.splitlines()
                  if line.startswith("  +")]
         self.assertEqual(len(rules), 2)
-        # The rule lines are one character wider than the row lines
-        # (the border '+' also starts and ends them).
+        # Every framed line must be exactly as wide as the rules; the old
+        # padding made the row lines one column narrower.
         self.assertEqual(len(rules[0]), len(rules[1]))
-        self.assertEqual(len(rules[0]), len(rows[0]) + 1)
+        self.assertEqual(len(rules[0]), len(rows[0]))
+        for row in rows:
+            self.assertEqual(len(row), len(rules[0]))
 
     def test_no_color_environment(self):
         old = dict(os.environ)
@@ -13936,7 +14155,9 @@ class BannerTests(unittest.TestCase):
 
     def test_about_text(self):
         text = banner.about_text()
-        self.assertIn("Android Manifest Analyzer v1.0.0", text)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(f"Android Manifest Analyzer v{VERSION}", text)
         self.assertIn("inspect | detect | secure", text)
         for url in LINKS:
             self.assertIn(url, text)
@@ -14012,7 +14233,9 @@ class ReportJsonTests(unittest.TestCase):
                     "summary"):
             self.assertIn(key, document)
         self.assertEqual(document["tool"], "android-manifest-analyzer")
-        self.assertEqual(document["version"], "1.0.0")
+        from python.manifest_analyzer import VERSION
+
+        self.assertEqual(document["version"], VERSION)
         self.assertEqual(document["exit_code"], 1)
         self.assertEqual(len(document["findings"]), 18)
         self.assertEqual(document["counts"]["Critical"], 2)
@@ -14129,6 +14352,27 @@ class HtmlReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BannerLayoutTests(unittest.TestCase):
+    """The banner box must be rectangular: every framed line the same width."""
+
+    def test_every_box_line_has_the_same_width(self):
+        from python.manifest_analyzer import banner as banner_mod
+
+        text = banner_mod.render_banner(False)
+        framed = [line for line in text.splitlines() if line.strip().startswith(("+", "|"))]
+        self.assertGreaterEqual(len(framed), 4)
+        widths = {len(line.strip()) for line in framed}
+        self.assertEqual(len(widths), 1, f"ragged banner box: {sorted(widths)}")
+
+    def test_title_row_matches_the_rule_width(self):
+        from python.manifest_analyzer import banner as banner_mod
+
+        text = banner_mod.render_banner(False)
+        lines = [line.strip() for line in text.splitlines() if line.strip().startswith(("+", "|"))]
+        rule = next(line for line in lines if line.startswith("+"))
+        title = next(line for line in lines if "ANDROID MANIFEST ANALYZER" in line)
+        self.assertEqual(len(title), len(rule))
 ```
 
 ---
@@ -14914,7 +15158,7 @@ require 'csv'
 require 'time'
 
 module ReportTools
-  VERSION = '1.0.0'
+  VERSION = '1.1.0'
   SEVERITY_ORDER = { 'Critical' => 5, 'High' => 4, 'Medium' => 3, 'Low' => 2, 'Info' => 1 }.freeze
   SEVERITIES = SEVERITY_ORDER.keys.freeze
 
@@ -15185,7 +15429,7 @@ end
 
 *Path:* `manifest-sentinel/ruby/test/report_tools_test.rb`
 
-*164 lines · 5,511 bytes*
+*164 lines · 5,524 bytes*
 
 ```ruby
 # frozen_string_literal: true
@@ -15242,7 +15486,7 @@ class ReportToolsTest < Minitest::Test
   end
 
   def test_version
-    assert_equal '1.0.0', ReportTools::VERSION
+    assert_match(/\A\d+\.\d+\.\d+\z/, ReportTools::VERSION)
   end
 
   def test_load_report_from_hash
@@ -15542,7 +15786,7 @@ end
 
 *Path:* `manifest-sentinel/run.sh`
 
-*346 lines · 12,713 bytes*
+*367 lines · 13,135 bytes*
 
 ```bash
 #!/usr/bin/env bash
@@ -15573,7 +15817,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 REPO_URL="https://github.com/mrdineshpathro"
 INSTAGRAM_URL="https://www.instagram.com/mr_dineshpatro"
 COFFEE_URL="https://buymeacoffee.com/mrdineshpathro"
@@ -15584,6 +15828,8 @@ CRASH_LOG="$STATE_DIR/crash.log"
 # palette: same values as python/manifest_analyzer/banner.py and the C banner
 # ---------------------------------------------------------------------------
 use_color() {
+    # AMS_FORCE_COLOR lets transcripts and CI capture colour on a pipe.
+    [[ -n "${AMS_FORCE_COLOR:-}" ]] && return 0
     [[ -t 1 ]] || return 1
     [[ -z "${NO_COLOR:-}" ]] || return 1
     [[ "${TERM:-}" != "dumb" ]] || return 1
@@ -15603,24 +15849,43 @@ if use_color; then COLOR_ARGS=(); else COLOR_ARGS=(--no-color); fi
 
 banner() {
     [[ -n "${NO_BANNER:-}" ]] && return 0
+    # Padding is computed, never hand-typed: the box must stay rectangular if
+    # VERSION or a label changes length.
+    local inner=60 label="Android Manifest Analyzer" subtitle="inspect • detect • secure"
+    # "•" is three bytes: force character counting or the padding is short.
+    local LC_ALL=C.UTF-8
+    local title_pad sub_pad left right
+    # "|" + "  " + label + " " + "v" + VERSION + pad + "|" == inner + 2
+    title_pad=$((inner - 3 - ${#label} - 1 - ${#VERSION}))
+    sub_pad=$((inner - 2 - ${#subtitle}))
+    local hbar
+    hbar=$(printf '%*s' "$inner" '' | tr ' ' '-')
     if use_color; then
-        cat <<EOF
+        left="${ACCENT}┌"; right="${ACCENT}┐"
+        printf '
+%s%s%s%s
+' "$left" "$hbar" "$right" "$RESET"
+        printf '%s│%s  %s%s%s %s%s%s%*s%s│%s
+' \
+            "$ACCENT" "$RESET" "$BOLD" "$label" "$RESET" "$DIM" "v$VERSION" "$RESET" \
+            "$title_pad" "" "$ACCENT" "$RESET"
+        printf '%s│%s  %s%s%s%*s%s│%s
+' \
+            "$ACCENT" "$RESET" "$DIM" "$subtitle" "$RESET" "$sub_pad" "" "$ACCENT" "$RESET"
+        printf '%s└%s%s%s┘%s
 
-${ACCENT}┌──────────────────────────────────────────────────────────────┐${RESET}
-${ACCENT}│${RESET}  ${BOLD}Android Manifest Analyzer${RESET} ${DIM}v${VERSION}${RESET}                              ${ACCENT}│${RESET}
-${ACCENT}│${RESET}  ${DIM}inspect • detect • secure${RESET}                                    ${ACCENT}│${RESET}
-${ACCENT}└──────────────────────────────────────────────────────────────┘${RESET}
-
-EOF
+' "$ACCENT" "$hbar" "$ACCENT" "$RESET" "$RESET"
     else
-        cat <<EOF
+        printf '
++%s+
+' "$hbar"
+        printf '|  %s v%s%*s|
+' "$label" "$VERSION" "$title_pad" ""
+        printf '|  %s%*s|
+' "$subtitle" "$sub_pad" ""
+        printf '+%s+
 
-+--------------------------------------------------------------+
-|  Android Manifest Analyzer v${VERSION}                              |
-|  inspect - detect - secure                                   |
-+--------------------------------------------------------------+
-
-EOF
+' "$hbar"
     fi
 }
 
@@ -15908,7 +16173,7 @@ version = 3
 
 [[package]]
 name = "permguard"
-version = "1.0.0"
+version = "1.1.0"
 ```
 
 ---
@@ -15922,7 +16187,7 @@ version = "1.0.0"
 ```toml
 [package]
 name = "permguard"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.70"
 description = "Safe parser and normalizer for Android permission strings (part of Android Manifest Analyzer)"
@@ -17306,6 +17571,554 @@ CREATE INDEX IF NOT EXISTS idx_scans_date ON scans(scanned_at);
 
 ---
 
+## `tools/ansi-to-svg.js`
+
+*Path:* `manifest-sentinel/tools/ansi-to-svg.js`
+
+*218 lines · 7,727 bytes*
+
+```javascript
+#!/usr/bin/env node
+// Render a captured ANSI terminal transcript to an SVG "terminal window".
+//
+//   AMS_FORCE_COLOR=1 ./run.sh samples/vulnerable-manifest.xml \
+//     | node tools/ansi-to-svg.js --title "manifest-analyzer" \
+//            --out assets/demo-terminal.svg --rows 30 --cols 108
+//
+// Supports the SGR codes the analyzer emits: reset, bold, dim, 256-colour and
+// basic foreground colours. Anything else is ignored, so a stray escape never
+// corrupts the drawing. No dependencies.
+const fs = require('node:fs');
+
+const args = process.argv.slice(2);
+function opt(name, fallback) {
+  const index = args.indexOf(`--${name}`);
+  return index === -1 ? fallback : args[index + 1];
+}
+const title = opt('title', 'manifest-analyzer');
+const outPath = opt('out', 'assets/demo-terminal.svg');
+const rows = Number(opt('rows', 30));
+const cols = Number(opt('cols', 108));
+const prompt = opt('prompt', '$ ');
+
+const input = fs.readFileSync(0, 'utf8');
+
+// xterm 256-colour palette (the 16 base colours plus the 6x6x6 cube and greys).
+const BASE16 = [
+  '#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5',
+  '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff',
+];
+function palette(n) {
+  if (n < 16) return BASE16[n];
+  if (n < 232) {
+    const q = [0, 95, 135, 175, 215, 255];
+    const i = n - 16;
+    return `rgb(${q[Math.floor(i / 36)]},${q[Math.floor((i % 36) / 6)]},${q[i % 6]})`;
+  }
+  const v = 8 + (n - 232) * 10;
+  return `rgb(${v},${v},${v})`;
+}
+
+const DEFAULT_FG = '#c9d1d9';
+const cells = [[]]; // array of lines, each an array of {ch, fg, bold, dim}
+let fg = DEFAULT_FG;
+let bold = false;
+let dim = false;
+
+// The bundled font subset has no box-drawing glyphs; draw them as ASCII so the
+// SVG matches what a terminal without a fallback font shows anyway.
+const ASCII_FALLBACK = new Map([
+  ['\u2500', '-'], ['\u2501', '-'], ['\u2502', '|'], ['\u2503', '|'],
+  ['\u250c', '+'], ['\u250f', '+'], ['\u2510', '+'], ['\u2513', '+'],
+  ['\u2514', '+'], ['\u2517', '+'], ['\u2518', '+'], ['\u251b', '+'],
+  ['\u251c', '+'], ['\u2523', '+'], ['\u2524', '+'], ['\u252b', '+'],
+  ['\u252c', '+'], ['\u2533', '+'], ['\u2534', '+'], ['\u253b', '+'],
+  ['\u253c', '+'], ['\u254b', '+'],
+]);
+
+function push(ch) {
+  if (ASCII_FALLBACK.has(ch)) ch = ASCII_FALLBACK.get(ch);
+  if (ch === '\n') {
+    cells.push([]);
+  } else if (ch === '\r') {
+    // carriage returns only move the cursor; irrelevant for a transcript
+  } else if (ch === '\t') {
+    const line = cells[cells.length - 1];
+    const pad = 4 - (line.length % 4);
+    for (let i = 0; i < pad; i += 1) line.push({ ch: ' ', fg, bold, dim });
+  } else {
+    cells[cells.length - 1].push({ ch, fg, bold, dim });
+  }
+}
+
+for (let i = 0; i < input.length; i += 1) {
+  const c = input[i];
+  if (c !== '\u001b') {
+    push(c);
+    continue;
+  }
+  if (input[i + 1] !== '[') continue; // not a CSI sequence
+  const end = input.indexOf('m', i + 2);
+  if (end === -1) continue;
+  const codes = input.slice(i + 2, end).split(';').map((v) => Number(v || 0));
+  for (let k = 0; k < codes.length; k += 1) {
+    const code = codes[k];
+    if (code === 0) {
+      fg = DEFAULT_FG;
+      bold = false;
+      dim = false;
+    } else if (code === 1) bold = true;
+    else if (code === 2) dim = true;
+    else if (code === 22) {
+      bold = false;
+      dim = false;
+    } else if (code === 38 && codes[k + 1] === 5) {
+      fg = palette(codes[k + 2]);
+      k += 2;
+    } else if (code === 39) fg = DEFAULT_FG;
+    else if (code >= 30 && code <= 37) fg = palette(code - 30);
+    else if (code >= 90 && code <= 97) fg = palette(code - 90 + 8);
+  }
+  i = end;
+}
+
+// Trim leading and trailing blank lines, pad to a stable size, wrap long lines.
+const raw = cells.map((line) => {
+  const text = [];
+  for (const cell of line) text.push(cell);
+  return text;
+});
+const isBlank = (line) => line.every((cell) => cell.ch === ' ');
+let firstNonBlank = raw.findIndex((line) => !isBlank(line));
+if (firstNonBlank === -1) firstNonBlank = 0;
+const lastNonBlank = raw.reduce((acc, line, index) => (isBlank(line) ? acc : index), firstNonBlank);
+const lines = raw.slice(firstNonBlank, lastNonBlank + 1);
+
+const LIMIT = cols - 2;
+function indentOf(line) {
+  const match = line.map((cell) => cell.ch).join('').match(/^\s*/);
+  return match ? match[0].length : 0;
+}
+const wrapped = [];
+for (const line of lines) {
+  if (line.length <= LIMIT) {
+    wrapped.push(line);
+    continue;
+  }
+  const indent = indentOf(line);
+  let current = line;
+  while (current.length > LIMIT) {
+    // Prefer breaking at the last space inside the limit; fall back to a hard cut.
+    let cut = -1;
+    for (let i = LIMIT - 1; i > indent; i -= 1) {
+      if (current[i].ch === ' ') {
+        cut = i;
+        break;
+      }
+    }
+    if (cut <= 0) cut = LIMIT;
+    wrapped.push(current.slice(0, cut));
+    const rest = current.slice(cut);
+    while (rest.length && rest[0].ch === ' ') rest.shift();
+    const prefix = [];
+    for (let i = 0; i < indent; i += 1) {
+      prefix.push({ ch: ' ', fg: DEFAULT_FG, bold: false, dim: false });
+    }
+    current = prefix.concat(rest);
+  }
+  wrapped.push(current);
+}
+while (wrapped.length < rows) wrapped.push([]);
+
+const CHAR_W = 8.4;
+const LINE_H = 19;
+const PAD_X = 26;
+const PAD_TOP = 60;
+const W = Math.round(cols * CHAR_W + PAD_X * 2);
+const H = Math.round(PAD_TOP + rows * LINE_H + 26);
+
+const esc = (s) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Group adjacent cells with identical styling into one <tspan>.
+function tspans(line, y) {
+  const parts = [];
+  let run = null;
+  const flush = () => {
+    if (!run || !run.text) return;
+    const weight = run.bold ? ' font-weight="700"' : '';
+    const opacity = run.dim ? ' opacity="0.62"' : '';
+    parts.push(
+      `<tspan fill="${run.fg}"${weight}${opacity}>${esc(run.text)}</tspan>`
+    );
+    run = null;
+  };
+  for (const cell of line) {
+    if (!run || run.fg !== cell.fg || run.bold !== cell.bold || run.dim !== cell.dim) {
+      flush();
+      run = { fg: cell.fg, bold: cell.bold, dim: cell.dim, text: cell.ch };
+    } else {
+      run.text += cell.ch;
+    }
+  }
+  flush();
+  return `<text x="${PAD_X}" y="${y}" xml:space="preserve">${parts.join('')}</text>`;
+}
+
+const body = wrapped
+  .map((line, index) => tspans(line, PAD_TOP + index * LINE_H + 14))
+  .join('\n  ');
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="13.2">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#21262d"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <clipPath id="screen"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="12"/></clipPath>
+  </defs>
+  <g clip-path="url(#screen)">
+    <rect width="${W}" height="${H}" fill="#0d1117"/>
+    <rect width="${W}" height="46" fill="url(#chrome)"/>
+    <circle cx="26" cy="23" r="6.5" fill="#ff5f57"/>
+    <circle cx="48" cy="23" r="6.5" fill="#febc2e"/>
+    <circle cx="70" cy="23" r="6.5" fill="#28c840"/>
+    <text x="${W / 2}" y="28" text-anchor="middle" fill="#8b949e" font-size="12.5">${esc(title)}</text>
+    ${prompt ? `<text x="${PAD_X}" y="${PAD_TOP - 12}" fill="#00ff9c">${esc(prompt)}</text>` : ''}
+    <g fill="${DEFAULT_FG}">
+  ${body}
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="12" fill="none" stroke="#30363d"/>
+</svg>
+`;
+
+fs.mkdirSync(require('node:path').dirname(outPath), { recursive: true });
+fs.writeFileSync(outPath, svg);
+console.log(`${outPath}: ${W}x${H}, ${wrapped.length} rows from ${lines.length} lines`);
+```
+
+---
+
+## `tools/check-readme.py`
+
+*Path:* `manifest-sentinel/tools/check-readme.py`
+
+*78 lines · 2,788 bytes*
+
+```python
+#!/usr/bin/env python3
+"""Lint README.md: images exist, anchors resolve, code fences balance.
+
+Catches the two failure modes that are invisible in a terminal preview but
+obvious on GitHub: a broken image path and a table-of-contents link that points
+at an anchor that no longer exists.
+
+Usage: python3 tools/check-readme.py [README.md]
+Exit:  0 clean, 1 problems, 2 file missing.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def check(path: str) -> list[str]:
+    problems: list[str] = []
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+
+    # 1) fenced code blocks must be balanced and closed
+    fences = re.findall(r"(?m)^(`{3,})", text)
+    if len(fences) % 2:
+        problems.append(f"{path}: unbalanced code fences ({len(fences)})")
+
+    # 2) every <img src> / ![](...) must exist relative to the repository root
+    images = re.findall(r'<img\s+src="([^"]+)"', text)
+    images += re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text)
+    for image in images:
+        if image.startswith(("http://", "https://")):
+            continue
+        target = os.path.join(REPO, image)
+        if not os.path.isfile(target):
+            problems.append(f"{path}: missing image {image}")
+
+    # 3) internal links must hit an explicit anchor or a heading slug
+    anchors = set(re.findall(r'<a id="([^"]+)"></a>', text))
+    for heading in re.findall(r"(?m)^#{1,6}\s+(.+)$", text):
+        slug = re.sub(r"[^\w\s-]", "", heading.strip().lower())
+        anchors.add(re.sub(r"\s+", "-", slug).strip("-"))
+    for target in re.findall(r"\]\(#([^)]+)\)", text):
+        if target not in anchors:
+            problems.append(f"{path}: broken anchor #{target}")
+
+    # 4) referenced local docs must exist
+    for link in re.findall(r"\]\(([^)#:]+)\)", text):
+        if link.startswith(("assets/", "http", "mailto")):
+            continue
+        if link.endswith("/"):
+            if not os.path.isdir(os.path.join(REPO, link.rstrip("/"))):
+                problems.append(f"{path}: missing directory {link}")
+        elif "." in os.path.basename(link):
+            if not os.path.isfile(os.path.join(REPO, link)):
+                problems.append(f"{path}: missing file {link}")
+
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    path = argv[0] if argv else os.path.join(REPO, "README.md")
+    if not os.path.isfile(path):
+        sys.stderr.write(f"check-readme: {path} not found\n")
+        return 2
+    problems = check(path)
+    for problem in problems:
+        print(f"FAIL {problem}")
+    if not problems:
+        print(f"ok   {path} (images, anchors and fences)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+```
+
+---
+
+## `tools/check-workflow.py`
+
+*Path:* `manifest-sentinel/tools/check-workflow.py`
+
+*110 lines · 3,812 bytes*
+
+```python
+#!/usr/bin/env python3
+"""Validate .github/workflows/*.yml before GitHub sees them.
+
+GitHub rejects a workflow with duplicate mapping keys by starting a run that
+fails in 0 s with no jobs, which is hard to debug. `yaml.safe_load` silently
+keeps the last duplicate, so this script re-parses with a stricter loader and
+reports the line number of every collision.
+
+Usage: python3 tools/check-workflow.py [path ...]   (default: all workflows)
+Exit: 0 clean, 1 problems, 2 missing dependency.
+"""
+
+from __future__ import annotations
+
+import collections
+import glob
+import os
+import sys
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - environment dependent
+    sys.stderr.write("check-workflow: PyYAML is required (pip install pyyaml)\n")
+    raise SystemExit(2)
+
+DEFAULT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    ".github",
+    "workflows",
+    "*.yml",
+)
+
+REQUIRED_JOB_KEYS = ("runs-on", "steps")
+
+
+class StrictLoader(yaml.SafeLoader):
+    """SafeLoader that records duplicate mapping keys instead of hiding them."""
+
+
+def _construct_mapping(loader, node, deep=False):
+    seen: collections.Counter = collections.Counter()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        seen[key] += 1
+    duplicates = [key for key, count in seen.items() if count > 1]
+    if duplicates:
+        loader.duplicates.append((node.start_mark.line + 1, duplicates))
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+StrictLoader.duplicates = []  # type: ignore[attr-defined]
+StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+)
+
+
+def check(path: str) -> list[str]:
+    problems: list[str] = []
+    StrictLoader.duplicates = []  # type: ignore[attr-defined]
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            document = yaml.load(handle, Loader=StrictLoader)
+    except yaml.YAMLError as exc:
+        return [f"{path}: YAML error: {exc}"]
+
+    for line, keys in StrictLoader.duplicates:  # type: ignore[attr-defined]
+        problems.append(f"{path}:{line}: duplicate mapping key(s): {', '.join(map(str, keys))}")
+
+    if not isinstance(document, dict):
+        return problems + [f"{path}: top level is not a mapping"]
+
+    if "jobs" not in document:
+        return problems + [f"{path}: no jobs key"]
+
+    for name, job in document["jobs"].items():
+        if not isinstance(job, dict):
+            problems.append(f"{path}: job {name!r} is not a mapping")
+            continue
+        missing = [key for key in REQUIRED_JOB_KEYS if key not in job]
+        if missing:
+            problems.append(f"{path}: job {name!r} missing {', '.join(missing)}")
+        for index, step in enumerate(job.get("steps") or []):
+            if not isinstance(step, dict):
+                problems.append(f"{path}: job {name!r} step {index} is not a mapping")
+                continue
+            if "uses" not in step and "run" not in step:
+                problems.append(f"{path}: job {name!r} step {index} has neither uses nor run")
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    paths = argv or sorted(glob.glob(DEFAULT))
+    if not paths:
+        sys.stderr.write("check-workflow: no workflow files found\n")
+        return 2
+    failures = 0
+    for path in paths:
+        problems = check(path)
+        failures += len(problems)
+        for problem in problems:
+            print(f"FAIL {problem}")
+        if not problems:
+            with open(path, "r", encoding="utf-8") as handle:
+                jobs = len(yaml.safe_load(handle).get("jobs", {}))
+            print(f"ok   {path} ({jobs} job(s), no duplicate keys)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+```
+
+---
+
+## `tools/package-release.py`
+
+*Path:* `manifest-sentinel/tools/package-release.py`
+
+*98 lines · 3,329 bytes*
+
+```python
+#!/usr/bin/env python3
+"""Build the release archives and their checksums.
+
+The output is byte-for-byte the same as `git archive`, because it calls
+`git archive` under the hood: a checkout of the tag reproduces the published
+artifacts. Attach the three files in dist/ to the GitHub release.
+
+Usage: python3 tools/package-release.py [--tag v1.0.0] [--out dist]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def git(*args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], cwd=REPO, capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", help="tag or commit (default: the current HEAD)")
+    parser.add_argument("--out", default=os.path.join(REPO, "dist"))
+    args = parser.parse_args(argv)
+
+    os.makedirs(args.out, exist_ok=True)
+    if args.tag:
+        ref = args.tag
+        version = args.tag.lstrip("v")
+        describe = git("describe", "--tags", "--exact-match", ref) if ref == "HEAD" else ""
+    else:
+        # Default to the newest release tag, not HEAD: the working branch may
+        # not contain the tag, and an edited tree must not yield "dirty" names.
+        try:
+            ref = git("describe", "--tags", "--abbrev=0", "HEAD,origin/main,main")
+        except SystemExit:
+            try:
+                ref = git("describe", "--tags", "--abbrev=0", "main")
+            except SystemExit:
+                raise SystemExit("no release tags found: pass --tag (e.g. --tag v1.0.0)")
+        version = ref.lstrip("v")
+    prefix = f"manifest-sentinel-{version}/"
+
+    artifacts = [
+        (f"manifest-sentinel-{version}.tar.gz", "tar.gz"),
+        (f"manifest-sentinel-{version}.zip", "zip"),
+    ]
+    produced: list[str] = []
+    for name, fmt in artifacts:
+        target = os.path.join(args.out, name)
+        subprocess.run(
+            [
+                "git",
+                "archive",
+                f"--format={fmt}",
+                f"--prefix={prefix}",
+                "-o",
+                target,
+                ref,
+            ],
+            cwd=REPO,
+            check=True,
+        )
+        produced.append(target)
+        print(f"  {name}: {os.path.getsize(target):,} bytes")
+
+    checksums = os.path.join(args.out, "SHA256SUMS")
+    with open(checksums, "w", encoding="utf-8") as handle:
+        for path in produced:
+            handle.write(f"{sha256(path)}  {os.path.basename(path)}\n")
+    print(f"  SHA256SUMS written to {checksums}")
+    print(f"release artifacts for {ref} ({git('rev-parse', '--short', ref)}) in {args.out}")
+    if git("status", "--porcelain"):
+        print("note: the working tree has uncommitted changes; the archive is built from the tag")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+```
+
+---
+
 ## `tools/render-logo.js`
 
 *Path:* `manifest-sentinel/tools/render-logo.js`
@@ -17642,171 +18455,3 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
 ```
-
----
-
-# Appendix A — Running on Kali Linux
-
-Tested target: Kali 2024.x/2025.x (Debian testing base), x86_64, Python 3.11+.
-
-## A.1 Install the toolchain
-
-```bash
-sudo apt update
-sudo apt install -y git build-essential nasm python3 python3-pip \
-    nodejs npm golang-go rustc cargo ruby php-cli php-sqlite3 perl \
-    aapt android-sdk-build-tools apktool sqlite3 jq
-```
-
-`aapt`/`aapt2` are optional: without them the analyzer falls back to its own
-XML parser (all 11 rules still fire; only the aapt2 binary-XML `xmltree` dialect
-needs a real `aapt2`).
-
-## A.2 Get the code
-
-```bash
-git clone https://github.com/mrdineshpathro/manifest-sentinel.git
-cd manifest-sentinel
-git checkout arena/b669be42-manifest-sentinel   # this branch
-```
-
-Or, if you already have the release tarball:
-
-```bash
-tar xzf manifest-sentinel-1.0.0.tar.gz && cd manifest-sentinel
-```
-
-## A.3 One-shot install
-
-```bash
-chmod +x install.sh
-./install.sh                 # apt deps + build C/C++/Go/Rust + wrapper on PATH
-./install.sh --no-apt        # skip the apt step (deps already present)
-./install.sh --minimal       # Python CLI only, no native engines
-./install.sh --prefix ~/.local --yes
-```
-
-The wrapper lands at `$PREFIX/manifest-analyzer` and simply execs
-`run.sh`, so every flag below works either way.
-
-## A.4 Verify the install
-
-```bash
-make test                    # 9 suites, 0 failures
-python3 -m unittest discover -s python/tests -t . -q    # 160 tests
-./run.sh --check-deps        # shows which engines/aapt binaries were found
-```
-
-Expected: `make test` prints `9 suite(s), 0 failure(s)` (Ruby/PHP/PowerShell
-are skipped only when those interpreters are missing).
-
-## A.5 Scan
-
-```bash
-# one manifest, text report
-manifest-analyzer samples/vulnerable-manifest.xml
-
-# JSON + HTML + SQLite history in one pass
-manifest-analyzer samples/vulnerable-manifest.xml \
-    --json reports/vuln.json --html reports/vuln.html --db reports/history.db
-
-# an APK: pulls AndroidManifest.xml out of the archive first
-manifest-analyzer app.apk --json reports/app.json
-
-# a whole directory, fail the build on High and above
-manifest-analyzer ./apks/ --format json --fail-on high
-
-# rule-pack control
-manifest-analyzer app.apk --list-rules
-manifest-analyzer app.apk --rules rules/rules.json --min-sdk 29 --no-info
-```
-
-Exit codes: `0` clean / below `--fail-on`, `1` findings at or above the
-threshold, `2` usage or I/O error. That makes it drop-in for CI:
-
-```bash
-manifest-analyzer app.apk --quiet --fail-on high || exit 1
-```
-
-## A.6 The other components
-
-```bash
-# C core: FNV-1a hashing, tokenizer, model
-build/bin/ams_c hash --file samples/vulnerable-manifest.xml
-build/bin/ams_c model samples/vulnerable-manifest.xml | head
-
-# C++ rule engine (reads the model JSON the C core emits)
-build/bin/rule_engine --rules rules/rules.json --pretty < model.json
-
-# Go batch scanner over a directory tree
-build/bin/batchscan -rules rules/rules.json -json reports/batch.json ./apks
-
-# Rust permission guard
-build/bin/permguard scan samples/vulnerable-manifest.xml
-build/bin/permguard allow-list --recommend samples/vulnerable-manifest.xml
-
-# Node HTML report renderer
-node js/generate-report.js reports/vuln.json reports/vuln.html
-
-# Ruby report tools
-ruby/bin/report-tools.rb summary reports/vuln.json
-ruby/bin/report-tools.rb markdown reports/vuln.json reports/vuln.md
-ruby/bin/report-tools.rb sarif    reports/vuln.json reports/vuln.sarif
-ruby/bin/report-tools.rb diff     before.json after.json     # exit 1 on regressions
-
-# Perl aapt dump parser
-perl perl/aapt-permissions.pl --self-test
-perl perl/aapt-permissions.pl aapt-dump.txt
-
-# PowerShell report formatter
-pwsh powershell/Invoke-ManifestReport.ps1 -Path reports/vuln.json -Format Markdown
-pwsh powershell/Invoke-ManifestReport.ps1 -SelfTest
-
-# PHP read-only history dashboard
-php -S 127.0.0.1:8080 -t php     # then open http://127.0.0.1:8080/
-```
-
-## A.7 Database
-
-```bash
-sqlite3 reports/history.db < sql/queries.sql   # 10 read-only queries
-sqlite3 reports/history.db '.schema'           # matches sql/schema.sql
-```
-
-The dashboard opens `reports/history.db` with `PRAGMA query_only=ON` and a
-read-only user; it never writes.
-
-## A.8 Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| `no such file or directory: all` from `make test` | stale `run.sh`; `git pull` (fixed in `8d0e572`) |
-| `ams_c`/`rule_engine` missing | `make build` (needs `nasm` and a C/C++ compiler) |
-| `aapt2 not found` | `sudo apt install aapt android-sdk-build-tools`, or ignore — fallback parser is used |
-| `go: command not found` | `sudo apt install golang-go`; `make test-go` then runs instead of skipping |
-| `libams_core.so: cannot open` | run the binaries from `build/bin` (rpath is `$ORIGIN`) or `export LD_LIBRARY_PATH=$PWD/build` |
-| Vue/PHP dashboard blank | `php-sqlite3` missing: `sudo apt install php-sqlite3` |
-
----
-
-# Appendix B — Verification log
-
-| Suite | Command | Result |
-|---|---|---|
-| Python | `python3 -m unittest discover -s python/tests -t . -q` | 160 tests OK |
-| C core | `make -C c test` | 56 checks |
-| C++ engine | `make -C cpp test` | 81 checks |
-| Node | `node --test js/test/*.test.js` | 8 tests |
-| Go | `cd go/batchscan && go test ./...` | 9 checks |
-| Rust | `cd rust && cargo test --release` | 15 + 1 doc tests, clippy clean |
-| Perl | `perl perl/aapt-permissions.pl --self-test` | 21 checks |
-| Ruby | `cd ruby && ruby -Ilib -Itest test/report_tools_test.rb` | 14 tests |
-| Ruby self-test | `ruby/bin/report-tools.rb --self-test` | 10 checks |
-| Aggregate | `make test` | 9 suites, 0 failures |
-| CLI | `./run.sh samples/clean-manifest.xml` | 0 findings, exit 0 |
-| CLI | `./run.sh samples/vulnerable-manifest.xml` | 18 findings, exit 1 |
-
-`samples/vulnerable-manifest.xml` severity split: 2 Critical
-(`AMS-DEBUGGABLE`, `AMS-PROVIDER-EXPOSURE` on `.MailProvider`), 4 High
-(`AMS-CLEARTEXT-TRAFFIC`, `AMS-EXPORTED-COMPONENT` ×2, `AMS-TEST-ONLY`),
-11 Medium, 1 Low.

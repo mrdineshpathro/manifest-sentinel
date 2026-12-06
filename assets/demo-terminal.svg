@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="926" height="656" viewBox="0 0 926 656" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="13.2">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#21262d"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <clipPath id="screen"><rect x="1" y="1" width="924" height="654" rx="12"/></clipPath>
+  </defs>
+  <g clip-path="url(#screen)">
+    <rect width="926" height="656" fill="#0d1117"/>
+    <rect width="926" height="46" fill="url(#chrome)"/>
+    <circle cx="26" cy="23" r="6.5" fill="#ff5f57"/>
+    <circle cx="48" cy="23" r="6.5" fill="#febc2e"/>
+    <circle cx="70" cy="23" r="6.5" fill="#28c840"/>
+    <text x="463" y="28" text-anchor="middle" fill="#8b949e" font-size="12.5">manifest-analyzer — vulnerable-manifest.xml</text>
+    
+    <g fill="#c9d1d9">
+  <text x="26" y="74" xml:space="preserve"><tspan fill="rgb(0,255,135)">$</tspan><tspan fill="#c9d1d9"> </tspan><tspan fill="#c9d1d9" font-weight="700">manifest-analyzer</tspan><tspan fill="#c9d1d9"> samples/vulnerable-manifest.xml</tspan></text>
+  <text x="26" y="93" xml:space="preserve"><tspan fill="#c9d1d9">+------------------------------------------------------------+</tspan></text>
+  <text x="26" y="112" xml:space="preserve"><tspan fill="#c9d1d9">|  </tspan><tspan fill="#c9d1d9" font-weight="700">Android Manifest Analyzer</tspan><tspan fill="#c9d1d9"> </tspan><tspan fill="#c9d1d9" opacity="0.62">v1.0.0</tspan><tspan fill="#c9d1d9">                          |</tspan></text>
+  <text x="26" y="131" xml:space="preserve"><tspan fill="#c9d1d9">|  </tspan><tspan fill="#c9d1d9" opacity="0.62">inspect • detect • secure</tspan><tspan fill="#c9d1d9">                                 |</tspan></text>
+  <text x="26" y="150" xml:space="preserve"><tspan fill="#c9d1d9">+------------------------------------------------------------+</tspan></text>
+  <text x="26" y="169" xml:space="preserve"></text>
+  <text x="26" y="188" xml:space="preserve"><tspan fill="#c9d1d9" font-weight="700">Target      : samples/vulnerable-manifest.xml</tspan></text>
+  <text x="26" y="207" xml:space="preserve"><tspan fill="#c9d1d9">Package     : com.example.vuln  v1.0  (7)</tspan></text>
+  <text x="26" y="226" xml:space="preserve"><tspan fill="#c9d1d9">Engine      : rules=native tokenizer=c tokens=60 duration=5 ms</tspan></text>
+  <text x="26" y="245" xml:space="preserve"><tspan fill="#c9d1d9">Rule pack   : 1.0.0 (11 rules)</tspan></text>
+  <text x="26" y="264" xml:space="preserve"></text>
+  <text x="26" y="283" xml:space="preserve"><tspan fill="rgb(255,0,0)" font-weight="700">Critical (2)</tspan></text>
+  <text x="26" y="302" xml:space="preserve"><tspan fill="#c9d1d9">  </tspan><tspan fill="rgb(255,0,0)" font-weight="700">[CRIT]</tspan><tspan fill="#c9d1d9"> </tspan><tspan fill="#c9d1d9" font-weight="700">1. Application is debuggable</tspan></text>
+  <text x="26" y="321" xml:space="preserve"><tspan fill="#c9d1d9">          rule       AMS-DEBUGGABLE</tspan></text>
+  <text x="26" y="340" xml:space="preserve"><tspan fill="#c9d1d9">          subject    application</tspan></text>
+  <text x="26" y="359" xml:space="preserve"><tspan fill="#c9d1d9">          evidence   android:debuggable="true"</tspan></text>
+  <text x="26" y="378" xml:space="preserve"><tspan fill="#c9d1d9">          cwe        CWE-489 (Active Debug Code)</tspan></text>
+  <text x="26" y="397" xml:space="preserve"><tspan fill="#c9d1d9">          hash       4c1bcf9a4116280e</tspan></text>
+  <text x="26" y="416" xml:space="preserve"><tspan fill="#c9d1d9">  </tspan><tspan fill="rgb(255,0,0)" font-weight="700">[CRIT]</tspan><tspan fill="#c9d1d9"> </tspan><tspan fill="#c9d1d9" font-weight="700">2. Content provider exposure</tspan></text>
+  <text x="26" y="435" xml:space="preserve"><tspan fill="#c9d1d9">          rule       AMS-PROVIDER-EXPOSURE</tspan></text>
+  <text x="26" y="454" xml:space="preserve"><tspan fill="#c9d1d9">          subject    provider .MailProvider</tspan></text>
+  <text x="26" y="473" xml:space="preserve"><tspan fill="#c9d1d9">          evidence   exported without android:permission; android:grantUriPermissions="true"; no</tspan></text>
+  <text x="26" y="492" xml:space="preserve"><tspan fill="#c9d1d9">          writePermission/readPermission</tspan></text>
+  <text x="26" y="511" xml:space="preserve"><tspan fill="#c9d1d9">          cwe        CWE-284 (Improper Access Control)</tspan></text>
+  <text x="26" y="530" xml:space="preserve"><tspan fill="#c9d1d9">          hash       f492307425035420</tspan></text>
+  <text x="26" y="549" xml:space="preserve"></text>
+  <text x="26" y="568" xml:space="preserve"><tspan fill="rgb(255,135,0)" font-weight="700">High (4)</tspan></text>
+  <text x="26" y="587" xml:space="preserve"><tspan fill="#c9d1d9">  </tspan><tspan fill="rgb(255,135,0)" font-weight="700">[HIGH]</tspan><tspan fill="#c9d1d9"> </tspan><tspan fill="#c9d1d9" font-weight="700">3. Cleartext traffic permitted</tspan></text>
+  <text x="26" y="606" xml:space="preserve"><tspan fill="#c9d1d9">          rule       AMS-CLEARTEXT-TRAFFIC</tspan></text>
+  <text x="26" y="625" xml:space="preserve"><tspan fill="#c9d1d9">          subject    application</tspan></text>
+  <text x="26" y="644" xml:space="preserve"><tspan fill="#c9d1d9">          evidence   android:usesCleartextTraffic="true"</tspan></text>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="925" height="655" rx="12" fill="none" stroke="#30363d"/>
+</svg>

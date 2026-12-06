@@ -24,7 +24,7 @@ __all__ = [
     "strip_ansi",
 ]
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TAGLINE = "inspect \u2022 detect \u2022 secure"
 
 LINKS: tuple[tuple[str, str], ...] = (
@@ -56,8 +56,9 @@ def _row(text: str, *, colour: str = "") -> str:
     """Return one ``| ... |`` box row padded to the shared width."""
     if len(text) > INNER - 2:
         text = text[: INNER - 2]
+    # "|" + " " + text + pad + "|" == INNER + 2 characters, matching _rule().
     body = " " + text
-    body = body + " " * (INNER - 1 - len(body))
+    body = body + " " * (INNER - len(body))
     if colour:
         return f"  |{colour}{body}{RESET}|"
     return f"  |{body}|"
@@ -81,9 +82,10 @@ def color_enabled(stream=None) -> bool:
 
 def render_banner(use_colour: bool) -> str:
     c = use_colour
+    # "|" + " " + title + pad + ver + " " + "|" == INNER + 2, same as _row().
     title = "[o_o]  ANDROID MANIFEST ANALYZER"
     ver = f"v{VERSION}"
-    pad = INNER - len(title) - len(ver) - 3
+    pad = INNER - len(title) - len(ver) - 2
     lines: list[str] = [""]
     lines.append(_rule(c))
     if c:

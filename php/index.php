@@ -20,7 +20,7 @@
 declare(strict_types=1);
 
 const APP_NAME = 'Android Manifest Analyzer';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const GITHUB_URL = 'https://github.com/mrdineshpathro';
 const INSTAGRAM_URL = 'https://www.instagram.com/mr_dineshpatro';
 const COFFEE_URL = 'https://buymeacoffee.com/mrdineshpathro';

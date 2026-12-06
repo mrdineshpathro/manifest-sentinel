@@ -22,6 +22,7 @@ jobs:
           python-version: "3.11"
       - run: pip install pyyaml
       - run: python3 tools/check-workflow.py
+      - run: python3 tools/check-readme.py
 
   python:
     name: Python CLI and tests

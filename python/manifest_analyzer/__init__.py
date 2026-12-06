@@ -6,6 +6,7 @@ Public entry points:
     manifest_analyzer.rules.*      - rule engine bridge
 """
 
-__all__ = ["__version__"]
+__all__ = ["VERSION", "__version__"]
 
-__version__ = "1.0.0"
+VERSION = "1.1.0"
+__version__ = VERSION

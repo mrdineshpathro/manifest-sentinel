@@ -27,7 +27,7 @@ extern "C" {
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#define AMS_CORE_VERSION "1.0.0"
+#define AMS_CORE_VERSION "1.1.0"
 #define AMS_CORE_API 1
 
 typedef enum {

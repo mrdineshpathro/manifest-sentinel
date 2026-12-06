@@ -146,7 +146,9 @@ class MetadataCommandTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, CLI, "--version"],
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("1.0.0", proc.stdout)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(VERSION, proc.stdout)
 
     def test_about(self):
         proc = subprocess.run([sys.executable, CLI, "--about"],
@@ -300,3 +302,25 @@ def textwrap_dedent(text: str) -> str:
 
 if __name__ == "__main__":
     unittest.main()
+
+class RunScriptBannerTests(unittest.TestCase):
+    """run.sh draws its own box, so it needs the same rectangularity guard."""
+
+    def _banner_lines(self, **env):
+        root = Path(__file__).resolve().parents[2]
+        environment = dict(os.environ)
+        environment.pop("NO_COLOR", None)
+        environment.pop("AMS_FORCE_COLOR", None)
+        environment.update(env)
+        proc = subprocess.run(
+            [str(root / "run.sh"), "--about"],
+            capture_output=True, text=True, env=environment, timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.splitlines()
+
+    def test_plain_box_is_rectangular(self):
+        lines = [line for line in self._banner_lines(NO_COLOR="1")
+                 if line.startswith(("+", "|"))]
+        self.assertGreaterEqual(len(lines), 4)
+        self.assertEqual({len(line) for line in lines[:4]}, {len(lines[0])})
