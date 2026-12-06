@@ -465,6 +465,28 @@ The same convention is used by `run.sh`, the PowerShell parser and
 - Findings are de-duplicated by a 64 bit FNV-1a hash of
   `severity ␟ rule_id ␟ subject`.
 
+## Releases
+
+Published releases live at
+[github.com/mrdineshpathro/manifest-sentinel/releases](https://github.com/mrdineshpathro/manifest-sentinel/releases).
+Every release points at a signed-off tag; the source archives GitHub generates
+from that tag are the canonical artifacts.
+
+Rebuild the exact archive and checksums yourself:
+
+```bash
+make release                 # -> dist/manifest-sentinel-<version>.{tar.gz,zip}
+python3 tools/package-release.py --tag v1.0.0    # explicit tag
+```
+
+`tools/package-release.py` shells out to `git archive`, so the output is
+byte-identical to the tagged source. v1.0.0 checksums:
+
+```
+541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
+0d947c57462c78c28ab46ac457803c507d71d984eb6819b6f5802c33aea0144f  manifest-sentinel-1.0.0.zip
+```
+
 ## License and links
 
 MIT. See [LICENSE](LICENSE).

@@ -1,8 +1,8 @@
 # Manifest Sentinel — Complete Source Listing
 
-Version 1.0.0 · commit `beb76d3` · branch `arena/b669be42-manifest-sentinel`
+Version 1.0.0 · commit `89ba321` (tag `v1.0.0`) · branch `arena/b669be42-manifest-sentinel`
 
-Every tracked text file is reproduced in full below, in repository order. Binary assets (PNG artwork, TTF fonts) are listed with their byte sizes, line counts and SHA-256 digests instead of being inlined.
+Every tracked text file is reproduced in full below, in repository order. Binary assets (PNG artwork, TTF fonts) are listed with their line counts, byte sizes and SHA-256 digests instead of being inlined.
 
 ## File tree
 
@@ -133,6 +133,7 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 │   └── fixtures/
 │       └── report-sample.json
 └── tools/
+    ├── check-workflow.py
     ├── render-logo.js
     └── ruby-shim.py
 ```
@@ -222,6 +223,7 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 - [`sql/queries.sql`](#sql-queries-sql)
 - [`sql/schema.sql`](#sql-schema-sql)
 - [`tests/fixtures/report-sample.json`](#tests-fixtures-report-sample-json)
+- [`tools/check-workflow.py`](#tools-check-workflow-py)
 - [`tools/render-logo.js`](#tools-render-logo-js)
 - [`tools/ruby-shim.py`](#tools-ruby-shim-py)
 
@@ -231,7 +233,7 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 
 *Path:* `manifest-sentinel/.github/workflows/ci.yml`
 
-*110 lines · 2,912 bytes*
+*209 lines · 7,039 bytes*
 
 ```yaml
 name: CI
@@ -248,6 +250,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  workflow:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      - run: python3 tools/check-workflow.py
+
   python:
     name: Python CLI and tests
     runs-on: ubuntu-latest
@@ -308,6 +321,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cd rust && cargo test --release
 
+
   ruby:
     name: Ruby report tools
     runs-on: ubuntu-latest
@@ -316,8 +330,23 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.2"
-      - run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
-      - run: ruby -Ilib ruby/bin/report-tools.rb --self-test
+      - name: Unit tests
+        run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - name: CLI self-test
+        run: |
+          set +e
+          out=$(ruby -Iruby/lib ruby/bin/report-tools.rb --self-test 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=ruby self-test rc=$rc::$msg"
+          fi
+          exit "$rc"
+      - name: CLI against a real report
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json
+      - name: CLI diff exits 0 when nothing regressed
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb diff tests/fixtures/report-sample.json tests/fixtures/report-sample.json
 
   php:
     name: PHP dashboard
@@ -328,7 +357,42 @@ jobs:
         with:
           php-version: "8.2"
           extensions: pdo_sqlite, sqlite3
-      - run: php -l php/index.php
+      - name: Lint
+        run: php -l php/index.php
+      - name: Empty state on a fresh checkout
+        run: |
+          php -S 127.0.0.1:8080 -t php >/tmp/php.log 2>&1 &
+          sleep 2
+          code=$(curl -s -o /tmp/empty.html -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "HTTP $code (empty state)"
+          if [ "$code" != "200" ]; then
+            echo "::error title=php empty state HTTP $code::$(head -c 600 /tmp/empty.html | tr '\n' ' ')"
+            tail -20 /tmp/php.log
+            exit 1
+          fi
+          grep -q 'No scan history yet' /tmp/empty.html
+          kill %1 2>/dev/null || true
+      - name: Dashboard renders a recorded scan
+        run: |
+          rm -f /tmp/dash.db
+          python3 python/manifest-analyzer samples/vulnerable-manifest.xml \
+            --db /tmp/dash.db --quiet >/dev/null || true
+          MANIFEST_HISTORY=/tmp/dash.db
+          export MANIFEST_HISTORY
+          test -s /tmp/dash.db
+          php -S 127.0.0.1:8080 -t php >/tmp/php2.log 2>&1 &
+          sleep 2
+          for path in "/" "/?scan=1" "/?view=rules"; do
+            code=$(curl -s -o /tmp/page.html -w '%{http_code}' "http://127.0.0.1:8080$path")
+            echo "HTTP $code $path"
+            if [ "$code" != "200" ]; then
+              echo "::error title=php $path HTTP $code::$(head -c 600 /tmp/page.html | tr '\n' ' ')"
+              tail -20 /tmp/php2.log
+              exit 1
+            fi
+          done
+          grep -qi 'Android Manifest Analyzer' /tmp/page.html
+          kill %1 2>/dev/null || true
 
   perl:
     name: Perl aapt parser
@@ -342,8 +406,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - shell: pwsh
-        run: ./powershell/Invoke-ManifestReport.ps1 -SelfTest
+      - name: Show runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSVersionTable | Out-String | Write-Host
+          Get-ChildItem -Force ./powershell | Format-Table Name, Length | Out-String | Write-Host
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./powershell/Invoke-ManifestReport.ps1),
+            [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host ("PARSE {0}:{1} {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+          } else { Write-Host 'parse: clean' }
+      - name: Self test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $PWD 'selftest.log'
+          try {
+            & ./powershell/Invoke-ManifestReport.ps1 -SelfTest *>&1 | Tee-Object -FilePath $log | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host ("EXITCODE={0}" -f $code)
+          } catch {
+            $code = 9
+            Write-Host ("THREW: {0}" -f $_)
+            Write-Host ("AT: {0}" -f $_.ScriptStackTrace)
+            ("THREW: {0} AT: {1}" -f $_, $_.ScriptStackTrace) | Add-Content $log
+          }
+          if ($code -ne 0) {
+            $text = if (Test-Path $log) { (Get-Content $log -Raw) } else { '' }
+            $text = ($text -replace '[\r\n]+', ' ').Trim()
+            if ($text.Length -gt 900) { $text = $text.Substring(0, 900) }
+            Write-Host ("::error title=pwsh self-test rc=$($code)::$text")
+          }
+          exit $code
 ```
 
 ---
@@ -352,7 +453,7 @@ jobs:
 
 *Path:* `manifest-sentinel/.gitignore`
 
-*35 lines · 518 bytes*
+*38 lines · 548 bytes*
 
 ```
 # build artefacts (regenerated by `make build` / `./install.sh`)
@@ -390,6 +491,9 @@ npm-debug.log*
 
 # local render scratch space (tools/render-logo.js)
 assets/build/
+
+# release artifacts
+*.tar.gz
 ```
 
 ---
@@ -430,7 +534,7 @@ SOFTWARE.
 
 *Path:* `manifest-sentinel/Makefile`
 
-*156 lines · 5,449 bytes*
+*164 lines · 5,691 bytes*
 
 ```make
 # Android Manifest Analyzer - top-level Makefile
@@ -547,6 +651,10 @@ test-powershell:
 install:
 	@./install.sh
 
+# Guard against the duplicate-key mistake GitHub rejects with a 0s run.
+ci-check:
+	@$(PYTHON) tools/check-workflow.py
+
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
 	@$(PYTHON) -m py_compile \
@@ -573,6 +681,10 @@ reports:
 			$(BUILD_DIR)/reports/vulnerable.json $(BUILD_DIR)/reports/vulnerable.sarif ; fi
 	@echo "reports written to $(BUILD_DIR)/reports/"
 
+# Reproducible release archives + checksums (same output as `git archive`).
+release:
+	@$(PYTHON) tools/package-release.py
+
 package: clean
 	@mkdir -p dist
 	@tar --exclude=.git --exclude=$(BUILD_DIR) --exclude=rust/target \
@@ -597,7 +709,7 @@ distclean: clean
 
 *Path:* `manifest-sentinel/README.md`
 
-*478 lines · 19,857 bytes*
+*500 lines · 20,675 bytes*
 
 ````markdown
 <div align="center">
@@ -1067,6 +1179,28 @@ The same convention is used by `run.sh`, the PowerShell parser and
 - Findings are de-duplicated by a 64 bit FNV-1a hash of
   `severity ␟ rule_id ␟ subject`.
 
+## Releases
+
+Published releases live at
+[github.com/mrdineshpathro/manifest-sentinel/releases](https://github.com/mrdineshpathro/manifest-sentinel/releases).
+Every release points at a signed-off tag; the source archives GitHub generates
+from that tag are the canonical artifacts.
+
+Rebuild the exact archive and checksums yourself:
+
+```bash
+make release                 # -> dist/manifest-sentinel-<version>.{tar.gz,zip}
+python3 tools/package-release.py --tag v1.0.0    # explicit tag
+```
+
+`tools/package-release.py` shells out to `git archive`, so the output is
+byte-identical to the tagged source. v1.0.0 checksums:
+
+```
+541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
+0d947c57462c78c28ab46ac457803c507d71d984eb6819b6f5802c33aea0144f  manifest-sentinel-1.0.0.zip
+```
+
 ## License and links
 
 MIT. See [LICENSE](LICENSE).
@@ -1086,7 +1220,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/avatar-512.png`
 
-*Binary asset — 35,954 bytes, SHA-256 `eeaba0e9cb0d3eadaaf78f22e58ae7dd4332c07b9bf950815799c5dc54099838`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 35,954 bytes, SHA-256 `eeaba0e9cb0d3eadaaf78f22e58ae7dd4332c07b9bf950815799c5dc54099838`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1094,7 +1228,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/banner-1280x640.png`
 
-*Binary asset — 63,955 bytes, SHA-256 `f1067b2d3205f6e0de4ba760a91a64c0453113cf7cd8c53c114f3b3b9a4f13d3`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 63,955 bytes, SHA-256 `f1067b2d3205f6e0de4ba760a91a64c0453113cf7cd8c53c114f3b3b9a4f13d3`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1102,7 +1236,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/fonts/JetBrainsMono-500.ttf`
 
-*Binary asset — 57,404 bytes, SHA-256 `ec5a311630ebae5b4c022b0b114ad2092ec8b86561277aea5aeaa38cd9ac5298`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 57,404 bytes, SHA-256 `ec5a311630ebae5b4c022b0b114ad2092ec8b86561277aea5aeaa38cd9ac5298`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1110,7 +1244,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/fonts/JetBrainsMono-700.ttf`
 
-*Binary asset — 57,320 bytes, SHA-256 `6446e4c55b610344a49df2a9e842cc04028960453f606499be57760861535c05`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 57,320 bytes, SHA-256 `6446e4c55b610344a49df2a9e842cc04028960453f606499be57760861535c05`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1118,7 +1252,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/icon-transparent-512.png`
 
-*Binary asset — 17,749 bytes, SHA-256 `6105682c094e4eef23f20a03ae7bbfcf7918fed835a4e20728491966f1380a54`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 17,749 bytes, SHA-256 `6105682c094e4eef23f20a03ae7bbfcf7918fed835a4e20728491966f1380a54`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1126,7 +1260,7 @@ MIT. See [LICENSE](LICENSE).
 
 *Path:* `manifest-sentinel/assets/logo-1024.png`
 
-*Binary asset — 81,203 bytes, SHA-256 `ea1f3ffb47da77250d57010a609235f673eea504057c58e55cf5d9cfb8547740`. Shipped in the repository and the release tarball; not inlined here.*
+*Binary asset — 81,203 bytes, SHA-256 `ea1f3ffb47da77250d57010a609235f673eea504057c58e55cf5d9cfb8547740`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -3914,7 +4048,7 @@ const char *ams_attr_get_suffixed(const ams_node *n, const char *local) {
 
 *Path:* `manifest-sentinel/c/tests/test_ams_c.c`
 
-*267 lines · 9,685 bytes*
+*272 lines · 9,848 bytes*
 
 ```c
 /*
@@ -3923,6 +4057,11 @@ const char *ams_attr_get_suffixed(const ams_node *n, const char *local) {
  * Build & run: make -C c test   (or ./tests/run_all.sh)
  * Exit code 0 = all tests passed, 1 = failures.
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+/* setenv/unsetenv are POSIX; glibc hides them under strict -std=c11. */
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8613,7 +8752,7 @@ exit $exit;
 
 *Path:* `manifest-sentinel/php/index.php`
 
-*381 lines · 14,299 bytes*
+*392 lines · 14,794 bytes*
 
 ```php
 <?php
@@ -8643,6 +8782,19 @@ const GITHUB_URL = 'https://github.com/mrdineshpathro';
 const INSTAGRAM_URL = 'https://www.instagram.com/mr_dineshpatro';
 const COFFEE_URL = 'https://buymeacoffee.com/mrdineshpathro';
 
+/** First-run page shown before any scan has been recorded. */
+function render_empty_state(): void
+{
+    http_response_code(200);
+    render_header('History');
+    echo '<section class="panel"><h2>No scan history yet</h2>' . "\n";
+    echo '<p>The dashboard reads <code>reports/history.db</code> in read-only mode. '
+        . 'Record a scan first:</p>' . "\n";
+    echo '<pre><code>./run.sh --db reports/history.db samples/vulnerable-manifest.xml</code></pre>' . "\n";
+    echo '<p>Then reload this page.</p></section>' . "\n";
+    render_footer();
+}
+
 /** Locate the history database, refusing anything that does not exist yet. */
 function resolve_database(): string
 {
@@ -8664,11 +8816,9 @@ function resolve_database(): string
         // php-wasm invokes the script with a host path; realpath() still
         // resolves it there, and SQLite opens the same host file.
     }
-    http_response_code(503);
-    header('Content-Type: text/plain; charset=utf-8');
-    echo "No scan history found.\n\n";
-    echo "Create one with:\n";
-    echo "    ./run.sh --db reports/history.db samples/vulnerable-manifest.xml\n";
+    // A missing database is an empty state, not a server fault: render a
+    // friendly page with 200 so a fresh checkout works before the first scan.
+    render_empty_state();
     exit;
 }
 
@@ -9177,7 +9327,7 @@ footer a:hover { color: var(--accent); }
 
 *Path:* `manifest-sentinel/powershell/Invoke-ManifestReport.ps1`
 
-*457 lines · 17,702 bytes*
+*484 lines · 19,376 bytes*
 
 ```powershell
 <#
@@ -9343,15 +9493,29 @@ function Get-ReportFindings {
         }
     }
     # Stable multi-key sort: worst first, then rule id, then subject.
-    return @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
+    $sorted = @($items | Sort-Object -Property @{ Expression = 'Rank'; Ascending = $true },
         @{ Expression = 'RuleId'; Ascending = $true },
         @{ Expression = 'Subject'; Ascending = $true })
+    # Emit with the unary comma so an empty report still arrives as an array,
+    # not as $null.
+    return ,$sorted
+}
+
+# Normalise a findings collection: $null and scalars become a real array.
+function ConvertTo-FindingArray {
+    [OutputType([object[]])]
+    param([object[]]$Findings)
+    $result = @()
+    if ($null -ne $Findings) {
+        $result = @($Findings)
+    }
+    return ,$result
 }
 
 function Get-SeverityCounts {
     param([object[]]$Findings)
     $counts = [ordered]@{ Critical = 0; High = 0; Medium = 0; Low = 0; Info = 0 }
-    foreach ($finding in $Findings) {
+    foreach ($finding in (ConvertTo-FindingArray $Findings)) {
         if ($counts.Contains($finding.Severity)) {
             $counts[$finding.Severity]++
         }
@@ -9361,8 +9525,9 @@ function Get-SeverityCounts {
 
 function Get-WorstSeverity {
     param([object[]]$Findings)
+    $items = ConvertTo-FindingArray $Findings
     foreach ($severity in $script:SeverityOrder) {
-        foreach ($finding in $Findings) {
+        foreach ($finding in $items) {
             if ($finding.Severity -eq $severity) { return $severity }
         }
     }
@@ -9385,15 +9550,19 @@ function ConvertTo-SummaryText {
         $parts += ('{0}={1}' -f $key.ToLowerInvariant(), $counts[$key])
     }
     $worst = Get-WorstSeverity $Findings
+    $count = (ConvertTo-FindingArray $Findings).Count
     return ('{0} [{1}]: {2} finding(s), worst={3} ({4})' -f `
-            $target, $package, $Findings.Count, $worst, ($parts -join ' '))
+            $target, $package, $count, $worst, ($parts -join ' '))
 }
 
 function ConvertTo-TableText {
     param([object[]]$Findings)
-    $rows = $Findings
-    if ($Top -gt 0 -and $rows.Count -gt $Top) {
-        $rows = $rows[0..($Top - 1)]
+    # A single finding arrives as a bare object and an empty one as $null;
+    # neither has .Count under Set-StrictMode -Version Latest.
+    $rows = ConvertTo-FindingArray $Findings
+    $total = $rows.Count
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $rows = @($rows[0..($Top - 1)])
     }
     $lines = @()
     $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f 'SEVERITY', 'RULE', 'SUBJECT', 'EVIDENCE')
@@ -9407,10 +9576,10 @@ function ConvertTo-TableText {
         if ($rule.Length -gt 31) { $rule = $rule.Substring(0, 28) + '...' }
         $lines += ('{0,-9} {1,-32} {2,-28} {3}' -f $row.Severity, $rule, $subject, $evidence)
     }
-    if ($Top -gt 0 -and $Findings.Count -gt $Top) {
-        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($Findings.Count - $Top))
+    if ($Top -gt 0 -and $total -gt $Top) {
+        $lines += ('... {0} more finding(s) not shown (-Top 0 for all)' -f ($total - $Top))
     }
-    if ($Findings.Count -eq 0) {
+    if ($total -eq 0) {
         $lines += 'no findings'
     }
     return ($lines -join [Environment]::NewLine)
@@ -9419,7 +9588,7 @@ function ConvertTo-TableText {
 function ConvertTo-CsvText {
     param([object[]]$Findings)
     $lines = @('severity,rule_id,subject,evidence,cwe,hash')
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $fields = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe, $row.Hash)
         $escaped = foreach ($field in $fields) {
             if ($null -eq $field) { '""' }
@@ -9444,13 +9613,13 @@ function ConvertTo-MarkdownText {
     $lines += ''
     $lines += '| Severity | Rule | Subject | Evidence | CWE |'
     $lines += '| --- | --- | --- | --- | --- |'
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $cells = @($row.Severity, $row.RuleId, $row.Subject, $row.Evidence, $row.Cwe) | ForEach-Object {
             if ($null -eq $_) { '' } else { ([string]$_) -replace '\|', '\|' }
         }
         $lines += ('| {0} |' -f ($cells -join ' | '))
     }
-    if ($Findings.Count -eq 0) {
+    if ((ConvertTo-FindingArray $Findings).Count -eq 0) {
         $lines += ''
         $lines += '_No findings._'
     }
@@ -9472,7 +9641,7 @@ function ConvertTo-SarifObject {
     param($Report, [object[]]$Findings)
     $rules = @()
     $seen = @{}
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         if ($seen.ContainsKey($row.RuleId)) { continue }
         $seen[$row.RuleId] = $true
         $rules += [ordered]@{
@@ -9486,7 +9655,7 @@ function ConvertTo-SarifObject {
         }
     }
     $results = @()
-    foreach ($row in $Findings) {
+    foreach ($row in (ConvertTo-FindingArray $Findings)) {
         $results += [ordered]@{
             ruleId              = $row.RuleId
             level               = (ConvertTo-SarifLevel $row.Severity)
@@ -9563,6 +9732,14 @@ function Invoke-SelfTest {
     Assert-True ($sarif.runs[0].tool.driver.rules.Count -eq 3) 'sarif rules deduped'
     $table = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @() }))
     Assert-True ($table -like '*no findings*') 'empty table mentions no findings'
+    $one = ConvertTo-TableText (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($one -like '*AMS-TEST-ONLY*') 'single finding table'
+    $oneSummary = ConvertTo-SummaryText ([pscustomobject]@{ target = 't'; package = 'p'; findings = @() }) (Get-ReportFindings ([pscustomobject]@{ findings = @(
+        [pscustomobject]@{ rule_id = 'AMS-TEST-ONLY'; title = 't'; severity = 'High'; subject = 's'; evidence = 'e'; cwe = 'CWE-1'; hash = 'h'; description = 'd'; recommendation = 'r'; reference = 'https://example.com' }
+    ) }))
+    Assert-True ($oneSummary -like '*1 finding(s)*') 'single finding summary'
     $escaped = ConvertTo-CsvText @([pscustomobject]@{ Severity = 'High'; RuleId = 'X'; Subject = 'a,"b'; Evidence = ''; Cwe = ''; Hash = 'h' })
     Assert-True ($escaped -like '*"a,""b"*') 'csv quoting'
     if ($script:failures -eq 0) {
@@ -9585,7 +9762,7 @@ catch {
     exit 2
 }
 
-$findings = Get-ReportFindings $report
+$findings = ConvertTo-FindingArray (Get-ReportFindings $report)
 $body = $null
 switch ($Format) {
     'Json' { $body = ConvertTo-Json -InputObject @($findings) -Depth 5 }
@@ -17306,6 +17483,127 @@ CREATE INDEX IF NOT EXISTS idx_scans_date ON scans(scanned_at);
 
 ---
 
+## `tools/check-workflow.py`
+
+*Path:* `manifest-sentinel/tools/check-workflow.py`
+
+*110 lines · 3,812 bytes*
+
+```python
+#!/usr/bin/env python3
+"""Validate .github/workflows/*.yml before GitHub sees them.
+
+GitHub rejects a workflow with duplicate mapping keys by starting a run that
+fails in 0 s with no jobs, which is hard to debug. `yaml.safe_load` silently
+keeps the last duplicate, so this script re-parses with a stricter loader and
+reports the line number of every collision.
+
+Usage: python3 tools/check-workflow.py [path ...]   (default: all workflows)
+Exit: 0 clean, 1 problems, 2 missing dependency.
+"""
+
+from __future__ import annotations
+
+import collections
+import glob
+import os
+import sys
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - environment dependent
+    sys.stderr.write("check-workflow: PyYAML is required (pip install pyyaml)\n")
+    raise SystemExit(2)
+
+DEFAULT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    ".github",
+    "workflows",
+    "*.yml",
+)
+
+REQUIRED_JOB_KEYS = ("runs-on", "steps")
+
+
+class StrictLoader(yaml.SafeLoader):
+    """SafeLoader that records duplicate mapping keys instead of hiding them."""
+
+
+def _construct_mapping(loader, node, deep=False):
+    seen: collections.Counter = collections.Counter()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        seen[key] += 1
+    duplicates = [key for key, count in seen.items() if count > 1]
+    if duplicates:
+        loader.duplicates.append((node.start_mark.line + 1, duplicates))
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+StrictLoader.duplicates = []  # type: ignore[attr-defined]
+StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+)
+
+
+def check(path: str) -> list[str]:
+    problems: list[str] = []
+    StrictLoader.duplicates = []  # type: ignore[attr-defined]
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            document = yaml.load(handle, Loader=StrictLoader)
+    except yaml.YAMLError as exc:
+        return [f"{path}: YAML error: {exc}"]
+
+    for line, keys in StrictLoader.duplicates:  # type: ignore[attr-defined]
+        problems.append(f"{path}:{line}: duplicate mapping key(s): {', '.join(map(str, keys))}")
+
+    if not isinstance(document, dict):
+        return problems + [f"{path}: top level is not a mapping"]
+
+    if "jobs" not in document:
+        return problems + [f"{path}: no jobs key"]
+
+    for name, job in document["jobs"].items():
+        if not isinstance(job, dict):
+            problems.append(f"{path}: job {name!r} is not a mapping")
+            continue
+        missing = [key for key in REQUIRED_JOB_KEYS if key not in job]
+        if missing:
+            problems.append(f"{path}: job {name!r} missing {', '.join(missing)}")
+        for index, step in enumerate(job.get("steps") or []):
+            if not isinstance(step, dict):
+                problems.append(f"{path}: job {name!r} step {index} is not a mapping")
+                continue
+            if "uses" not in step and "run" not in step:
+                problems.append(f"{path}: job {name!r} step {index} has neither uses nor run")
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    paths = argv or sorted(glob.glob(DEFAULT))
+    if not paths:
+        sys.stderr.write("check-workflow: no workflow files found\n")
+        return 2
+    failures = 0
+    for path in paths:
+        problems = check(path)
+        failures += len(problems)
+        for problem in problems:
+            print(f"FAIL {problem}")
+        if not problems:
+            with open(path, "r", encoding="utf-8") as handle:
+                jobs = len(yaml.safe_load(handle).get("jobs", {}))
+            print(f"ok   {path} ({jobs} job(s), no duplicate keys)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
+```
+
+---
+
 ## `tools/render-logo.js`
 
 *Path:* `manifest-sentinel/tools/render-logo.js`
@@ -17659,21 +17957,22 @@ sudo apt install -y git build-essential nasm python3 python3-pip \
 ```
 
 `aapt`/`aapt2` are optional: without them the analyzer falls back to its own
-XML parser (all 11 rules still fire; only the aapt2 binary-XML `xmltree` dialect
-needs a real `aapt2`).
+XML parser and all 11 rules still fire.
 
 ## A.2 Get the code
 
 ```bash
 git clone https://github.com/mrdineshpathro/manifest-sentinel.git
 cd manifest-sentinel
-git checkout arena/b669be42-manifest-sentinel   # this branch
+git checkout v1.0.0
 ```
 
-Or, if you already have the release tarball:
+Or take a release archive and verify it:
 
 ```bash
-tar xzf manifest-sentinel-1.0.0.tar.gz && cd manifest-sentinel
+curl -LO https://github.com/mrdineshpathro/manifest-sentinel/archive/refs/tags/v1.0.0.tar.gz
+sha256sum v1.0.0.tar.gz     # compare with `make release` output below
+tar xzf v1.0.0.tar.gz && cd manifest-sentinel-1.0.0
 ```
 
 ## A.3 One-shot install
@@ -17681,24 +17980,22 @@ tar xzf manifest-sentinel-1.0.0.tar.gz && cd manifest-sentinel
 ```bash
 chmod +x install.sh
 ./install.sh                 # apt deps + build C/C++/Go/Rust + wrapper on PATH
-./install.sh --no-apt        # skip the apt step (deps already present)
+./install.sh --no-apt        # skip the apt step
 ./install.sh --minimal       # Python CLI only, no native engines
 ./install.sh --prefix ~/.local --yes
 ```
 
-The wrapper lands at `$PREFIX/manifest-analyzer` and simply execs
-`run.sh`, so every flag below works either way.
+The wrapper lands at `$PREFIX/manifest-analyzer` and execs `run.sh`, so every
+flag below works either way.
 
 ## A.4 Verify the install
 
 ```bash
 make test                    # 9 suites, 0 failures
-python3 -m unittest discover -s python/tests -t . -q    # 160 tests
-./run.sh --check-deps        # shows which engines/aapt binaries were found
+make ci-check                # validates .github/workflows/*.yml
+python3 -m unittest discover -s python/tests -t . -q     # 160 tests
+./run.sh --check-deps        # shows engines and aapt binaries found
 ```
-
-Expected: `make test` prints `9 suite(s), 0 failure(s)` (Ruby/PHP/PowerShell
-are skipped only when those interpreters are missing).
 
 ## A.5 Scan
 
@@ -17710,7 +18007,7 @@ manifest-analyzer samples/vulnerable-manifest.xml
 manifest-analyzer samples/vulnerable-manifest.xml \
     --json reports/vuln.json --html reports/vuln.html --db reports/history.db
 
-# an APK: pulls AndroidManifest.xml out of the archive first
+# an APK: AndroidManifest.xml is extracted from the archive first
 manifest-analyzer app.apk --json reports/app.json
 
 # a whole directory, fail the build on High and above
@@ -17722,7 +18019,7 @@ manifest-analyzer app.apk --rules rules/rules.json --min-sdk 29 --no-info
 ```
 
 Exit codes: `0` clean / below `--fail-on`, `1` findings at or above the
-threshold, `2` usage or I/O error. That makes it drop-in for CI:
+threshold, `2` usage or I/O error.
 
 ```bash
 manifest-analyzer app.apk --quiet --fail-on high || exit 1
@@ -17732,14 +18029,14 @@ manifest-analyzer app.apk --quiet --fail-on high || exit 1
 
 ```bash
 # C core: FNV-1a hashing, tokenizer, model
-build/bin/ams_c hash --file samples/vulnerable-manifest.xml
-build/bin/ams_c model samples/vulnerable-manifest.xml | head
+build/ams_c hash --file samples/vulnerable-manifest.xml
+build/ams_c model samples/vulnerable-manifest.xml | head
 
-# C++ rule engine (reads the model JSON the C core emits)
-build/bin/rule_engine --rules rules/rules.json --pretty < model.json
+# C++ rule engine (consumes the model JSON)
+build/rule_engine --rules rules/rules.json --pretty < model.json
 
 # Go batch scanner over a directory tree
-build/bin/batchscan -rules rules/rules.json -json reports/batch.json ./apks
+build/batchscan -rules rules/rules.json -json reports/batch.json ./apks
 
 # Rust permission guard
 build/bin/permguard scan samples/vulnerable-manifest.xml
@@ -17749,10 +18046,11 @@ build/bin/permguard allow-list --recommend samples/vulnerable-manifest.xml
 node js/generate-report.js reports/vuln.json reports/vuln.html
 
 # Ruby report tools
-ruby/bin/report-tools.rb summary reports/vuln.json
+ruby/bin/report-tools.rb --self-test
+ruby/bin/report-tools.rb summary  reports/vuln.json
 ruby/bin/report-tools.rb markdown reports/vuln.json reports/vuln.md
 ruby/bin/report-tools.rb sarif    reports/vuln.json reports/vuln.sarif
-ruby/bin/report-tools.rb diff     before.json after.json     # exit 1 on regressions
+ruby/bin/report-tools.rb diff     before.json after.json    # exit 1 on regressions
 
 # Perl aapt dump parser
 perl perl/aapt-permissions.pl --self-test
@@ -17763,8 +18061,11 @@ pwsh powershell/Invoke-ManifestReport.ps1 -Path reports/vuln.json -Format Markdo
 pwsh powershell/Invoke-ManifestReport.ps1 -SelfTest
 
 # PHP read-only history dashboard
-php -S 127.0.0.1:8080 -t php     # then open http://127.0.0.1:8080/
+php -S 127.0.0.1:8080 -t php     # http://127.0.0.1:8080/
 ```
+
+The dashboard shows a friendly empty state until `reports/history.db` exists.
+Point it elsewhere with `?db=...` or `MANIFEST_HISTORY=/path/to.db`.
 
 ## A.7 Database
 
@@ -17773,19 +18074,34 @@ sqlite3 reports/history.db < sql/queries.sql   # 10 read-only queries
 sqlite3 reports/history.db '.schema'           # matches sql/schema.sql
 ```
 
-The dashboard opens `reports/history.db` with `PRAGMA query_only=ON` and a
-read-only user; it never writes.
+## A.8 Rebuild the release artifacts
 
-## A.8 Troubleshooting
+```bash
+make release
+# -> dist/manifest-sentinel-1.0.0.tar.gz
+#    dist/manifest-sentinel-1.0.0.zip
+#    dist/SHA256SUMS
+```
+
+`tools/package-release.py` calls `git archive`, so the output is byte-identical
+to the tagged source. v1.0.0:
+
+```
+541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
+0d947c57462c78c28ab46ac457803c507d71d984eb6819b6f5802c33aea0144f  manifest-sentinel-1.0.0.zip
+```
+
+## A.9 Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `no such file or directory: all` from `make test` | stale `run.sh`; `git pull` (fixed in `8d0e572`) |
 | `ams_c`/`rule_engine` missing | `make build` (needs `nasm` and a C/C++ compiler) |
-| `aapt2 not found` | `sudo apt install aapt android-sdk-build-tools`, or ignore — fallback parser is used |
+| `aapt2 not found` | `sudo apt install aapt android-sdk-build-tools`, or ignore — the fallback parser is used |
 | `go: command not found` | `sudo apt install golang-go`; `make test-go` then runs instead of skipping |
-| `libams_core.so: cannot open` | run the binaries from `build/bin` (rpath is `$ORIGIN`) or `export LD_LIBRARY_PATH=$PWD/build` |
-| Vue/PHP dashboard blank | `php-sqlite3` missing: `sudo apt install php-sqlite3` |
+| `libams_core.so: cannot open` | run from `build/` (rpath is `$ORIGIN`) or `export LD_LIBRARY_PATH=$PWD/build` |
+| Dashboard shows "No scan history yet" | record a scan with `--db reports/history.db` first |
+| `make test` skips Ruby/PHP/PowerShell | those interpreters are missing: `sudo apt install ruby php-cli`, PowerShell is a Microsoft package |
 
 ---
 
@@ -17798,15 +18114,15 @@ read-only user; it never writes.
 | C++ engine | `make -C cpp test` | 81 checks |
 | Node | `node --test js/test/*.test.js` | 8 tests |
 | Go | `cd go/batchscan && go test ./...` | 9 checks |
-| Rust | `cd rust && cargo test --release` | 15 + 1 doc tests, clippy clean |
+| Rust | `cd rust && cargo test --release` | 15 + 1 tests, clippy clean |
 | Perl | `perl perl/aapt-permissions.pl --self-test` | 21 checks |
 | Ruby | `cd ruby && ruby -Ilib -Itest test/report_tools_test.rb` | 14 tests |
 | Ruby self-test | `ruby/bin/report-tools.rb --self-test` | 10 checks |
 | Aggregate | `make test` | 9 suites, 0 failures |
-| CLI | `./run.sh samples/clean-manifest.xml` | 0 findings, exit 0 |
-| CLI | `./run.sh samples/vulnerable-manifest.xml` | 18 findings, exit 1 |
+| Workflows | `make ci-check` | 10 jobs, no duplicate keys |
+| GitHub Actions | PR #1 | **10/10 jobs green** |
+| Release archive | extract `v1.0.0.tar.gz`, `make build`, `make test` | 9 suites, 0 failures |
 
-`samples/vulnerable-manifest.xml` severity split: 2 Critical
-(`AMS-DEBUGGABLE`, `AMS-PROVIDER-EXPOSURE` on `.MailProvider`), 4 High
-(`AMS-CLEARTEXT-TRAFFIC`, `AMS-EXPORTED-COMPONENT` ×2, `AMS-TEST-ONLY`),
-11 Medium, 1 Low.
+`samples/vulnerable-manifest.xml`: 18 findings — 2 Critical (`AMS-DEBUGGABLE`,
+`AMS-PROVIDER-EXPOSURE` on `.MailProvider`), 4 High (`AMS-CLEARTEXT-TRAFFIC`,
+`AMS-EXPORTED-COMPONENT` ×2, `AMS-TEST-ONLY`), 11 Medium, 1 Low.

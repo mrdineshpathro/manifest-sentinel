@@ -142,6 +142,10 @@ reports:
 			$(BUILD_DIR)/reports/vulnerable.json $(BUILD_DIR)/reports/vulnerable.sarif ; fi
 	@echo "reports written to $(BUILD_DIR)/reports/"
 
+# Reproducible release archives + checksums (same output as `git archive`).
+release:
+	@$(PYTHON) tools/package-release.py
+
 package: clean
 	@mkdir -p dist
 	@tar --exclude=.git --exclude=$(BUILD_DIR) --exclude=rust/target \
