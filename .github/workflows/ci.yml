@@ -83,8 +83,17 @@ jobs:
       - name: Unit tests
         run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
       - name: CLI self-test
-        run: ruby -Ilib ruby/bin/report-tools.rb --self-test
         working-directory: ruby
+        run: |
+          set +e
+          out=$(ruby -Ilib ruby/bin/report-tools.rb --self-test 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=ruby self-test rc=$rc::$msg"
+          fi
+          exit "$rc"
       - name: CLI against a real report
         run: ruby -Ilib ruby/bin/report-tools.rb summary ../tests/fixtures/report-sample.json
         working-directory: ruby
@@ -107,8 +116,15 @@ jobs:
           sleep 2
           code=$(curl -s -o /tmp/page.html -w '%{http_code}' http://127.0.0.1:8080/)
           echo "HTTP $code"
-          grep -qi 'manifest' /tmp/page.html && echo "page contains title"
-          test "$code" = "200"
+          head -c 1500 /tmp/page.html; echo
+          echo "--- server log:"; tail -20 /tmp/php.log
+          if [ "$code" != "200" ]; then
+            body=$(head -c 800 /tmp/page.html | tr '\n' ' ')
+            log=$(tail -5 /tmp/php.log | tr '\n' ' ')
+            echo "::error title=php dashboard HTTP $code::body=$body log=$log"
+            exit 1
+          fi
+          grep -qi 'manifest' /tmp/page.html
 
   perl:
     name: Perl aapt parser
@@ -143,11 +159,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
+          $log = Join-Path $PWD 'selftest.log'
           try {
-            ./powershell/Invoke-ManifestReport.ps1 -SelfTest
-            Write-Host ("EXITCODE={0}" -f $LASTEXITCODE)
+            & ./powershell/Invoke-ManifestReport.ps1 -SelfTest *>&1 | Tee-Object -FilePath $log | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host ("EXITCODE={0}" -f $code)
           } catch {
+            $code = 9
             Write-Host ("THREW: {0}" -f $_)
             Write-Host ("AT: {0}" -f $_.ScriptStackTrace)
-            exit 9
+            ("THREW: {0} AT: {1}" -f $_, $_.ScriptStackTrace) | Add-Content $log
           }
+          if ($code -ne 0) {
+            $text = if (Test-Path $log) { (Get-Content $log -Raw) } else { '' }
+            $text = ($text -replace '[\r\n]+', ' ').Trim()
+            if ($text.Length -gt 900) { $text = $text.Substring(0, 900) }
+            Write-Host ("::error title=pwsh self-test rc=$($code)::$text")
+          }
+          exit $code
