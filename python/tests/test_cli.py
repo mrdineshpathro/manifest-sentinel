@@ -146,7 +146,9 @@ class MetadataCommandTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, CLI, "--version"],
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("1.0.0", proc.stdout)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(VERSION, proc.stdout)
 
     def test_about(self):
         proc = subprocess.run([sys.executable, CLI, "--about"],

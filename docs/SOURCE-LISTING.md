@@ -1,6 +1,6 @@
 # Manifest Sentinel — Complete Source Listing
 
-Version 1.0.0 · commit `89ba321` (tag `v1.0.0`) · branch `arena/b669be42-manifest-sentinel`
+Version 1.1.0 · tag `v1.1.0` · branch `arena/b669be42-manifest-sentinel`
 
 Every tracked text file is reproduced in full below, in repository order. Binary assets (PNG artwork, TTF fonts) are listed with their line counts, byte sizes and SHA-256 digests instead of being inlined.
 
@@ -16,11 +16,17 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 ├── assets/
 │   ├── avatar-512.png
 │   ├── banner-1280x640.png
+│   ├── demo-terminal.png
+│   ├── demo-terminal.svg
 │   ├── fonts/
 │   │   ├── JetBrainsMono-500.ttf
 │   │   └── JetBrainsMono-700.ttf
 │   ├── icon-transparent-512.png
 │   ├── logo-1024.png
+│   ├── screens/
+│   │   ├── dashboard-findings.png
+│   │   ├── dashboard-scans.png
+│   │   └── html-report.png
 │   └── src/
 │       ├── avatar.svg
 │       ├── banner.svg
@@ -133,6 +139,8 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 │   └── fixtures/
 │       └── report-sample.json
 └── tools/
+    ├── ansi-to-svg.js
+    ├── check-readme.py
     ├── check-workflow.py
     ├── package-release.py
     ├── render-logo.js
@@ -148,10 +156,15 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 - [`README.md`](#readme-md)
 - [`assets/avatar-512.png`](#assets-avatar-512-png)
 - [`assets/banner-1280x640.png`](#assets-banner-1280x640-png)
+- [`assets/demo-terminal.png`](#assets-demo-terminal-png)
+- [`assets/demo-terminal.svg`](#assets-demo-terminal-svg)
 - [`assets/fonts/JetBrainsMono-500.ttf`](#assets-fonts-jetbrainsmono-500-ttf)
 - [`assets/fonts/JetBrainsMono-700.ttf`](#assets-fonts-jetbrainsmono-700-ttf)
 - [`assets/icon-transparent-512.png`](#assets-icon-transparent-512-png)
 - [`assets/logo-1024.png`](#assets-logo-1024-png)
+- [`assets/screens/dashboard-findings.png`](#assets-screens-dashboard-findings-png)
+- [`assets/screens/dashboard-scans.png`](#assets-screens-dashboard-scans-png)
+- [`assets/screens/html-report.png`](#assets-screens-html-report-png)
 - [`assets/src/avatar.svg`](#assets-src-avatar-svg)
 - [`assets/src/banner.svg`](#assets-src-banner-svg)
 - [`assets/src/icon.svg`](#assets-src-icon-svg)
@@ -224,6 +237,8 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 - [`sql/queries.sql`](#sql-queries-sql)
 - [`sql/schema.sql`](#sql-schema-sql)
 - [`tests/fixtures/report-sample.json`](#tests-fixtures-report-sample-json)
+- [`tools/ansi-to-svg.js`](#tools-ansi-to-svg-js)
+- [`tools/check-readme.py`](#tools-check-readme-py)
 - [`tools/check-workflow.py`](#tools-check-workflow-py)
 - [`tools/package-release.py`](#tools-package-release-py)
 - [`tools/render-logo.js`](#tools-render-logo-js)
@@ -235,7 +250,7 @@ Every tracked text file is reproduced in full below, in repository order. Binary
 
 *Path:* `manifest-sentinel/.github/workflows/ci.yml`
 
-*209 lines · 7,039 bytes*
+*210 lines · 7,082 bytes*
 
 ```yaml
 name: CI
@@ -262,6 +277,7 @@ jobs:
           python-version: "3.11"
       - run: pip install pyyaml
       - run: python3 tools/check-workflow.py
+      - run: python3 tools/check-readme.py
 
   python:
     name: Python CLI and tests
@@ -536,7 +552,7 @@ SOFTWARE.
 
 *Path:* `manifest-sentinel/Makefile`
 
-*164 lines · 5,691 bytes*
+*165 lines · 5,725 bytes*
 
 ```make
 # Android Manifest Analyzer - top-level Makefile
@@ -656,6 +672,7 @@ install:
 # Guard against the duplicate-key mistake GitHub rejects with a 0s run.
 ci-check:
 	@$(PYTHON) tools/check-workflow.py
+	@$(PYTHON) tools/check-readme.py
 
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
@@ -711,7 +728,7 @@ distclean: clean
 
 *Path:* `manifest-sentinel/README.md`
 
-*668 lines · 27,166 bytes*
+*695 lines · 27,929 bytes*
 
 ````markdown
 <div align="center">
@@ -983,7 +1000,7 @@ The banner is shown unless `--no-banner` is given or `NO_COLOR` is set.
 ```json
 {
   "tool": "android-manifest-analyzer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "target": "samples/vulnerable-manifest.xml",
   "package": "com.example.vuln",
   "counts": {"Critical": 2, "High": 4, "Medium": 11, "Low": 1, "Info": 0},
@@ -1354,7 +1371,34 @@ python3 tools/package-release.py --tag v1.0.0    # explicit tag
 ```
 
 `tools/package-release.py` shells out to `git archive`, so the output is
-byte-identical to the tagged source. **v1.0.0** checksums:
+byte-identical to the tagged source.
+
+### 🏷️ Tag conventions
+
+| Pattern | Meaning |
+|---|---|
+| `v1.1.0` | toolkit release — CI-verified, notes on the Releases page |
+| `permguard-v1.1.0` | Rust permission guard |
+| `powershell-v1.1.0` | PowerShell report parser |
+| `ruby-v1.1.0` | Ruby report tools |
+| `php-dashboard-v1.1.0` | PHP history dashboard |
+
+```bash
+git tag -l                       # every tag
+git tag -l 'permguard-*'         # one component
+git checkout v1.1.0              # a released tree
+git describe --tags --abbrev=0   # newest release
+```
+
+The same topics are declared for the repository itself; apply them with an
+admin token:
+
+```bash
+./tools/set-repo-metadata.sh            # dry run, prints the values
+./tools/set-repo-metadata.sh --apply    # needs repo admin
+```
+
+**v1.0.0** checksums:
 
 ```
 541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
@@ -1379,7 +1423,7 @@ MIT — see [LICENSE](LICENSE).
 
 **If this saved you a review, a ⭐ helps other people find it.**
 
-<sub>Android Manifest Analyzer v1.0.0 · 🔍 inspect • 🎯 detect • 🔒 secure</sub>
+<sub>Android Manifest Analyzer v1.1.0 · 🔍 inspect • 🎯 detect • 🔒 secure</sub>
 
 </div>
 ````
@@ -1399,6 +1443,22 @@ MIT — see [LICENSE](LICENSE).
 *Path:* `manifest-sentinel/assets/banner-1280x640.png`
 
 *Binary asset — 63,955 bytes, SHA-256 `f1067b2d3205f6e0de4ba760a91a64c0453113cf7cd8c53c114f3b3b9a4f13d3`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/demo-terminal.png`
+
+*Path:* `manifest-sentinel/assets/demo-terminal.png`
+
+*Binary asset — 322,282 bytes, SHA-256 `006e224e17eb2c8d1367bad6f7a5c118c49c5d760a0b4c52b07fd490c20a85da`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/demo-terminal.svg`
+
+*Path:* `manifest-sentinel/assets/demo-terminal.svg`
+
+*Binary asset — 5,525 bytes, SHA-256 `162ef0dab8925ea235e3c0ee006f2347a65c029ff01e17d8396056ff0c8fbcf6`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1431,6 +1491,30 @@ MIT — see [LICENSE](LICENSE).
 *Path:* `manifest-sentinel/assets/logo-1024.png`
 
 *Binary asset — 81,203 bytes, SHA-256 `ea1f3ffb47da77250d57010a609235f673eea504057c58e55cf5d9cfb8547740`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/dashboard-findings.png`
+
+*Path:* `manifest-sentinel/assets/screens/dashboard-findings.png`
+
+*Binary asset — 334,750 bytes, SHA-256 `9b8835c1b7411ff94304af3a47abe65c7dede9c0bf0aba7276a5792fee77641e`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/dashboard-scans.png`
+
+*Path:* `manifest-sentinel/assets/screens/dashboard-scans.png`
+
+*Binary asset — 201,344 bytes, SHA-256 `e415f26842e8991cc3a80fc8d4499f3b8f1eb41f22f1a46324f1333aa3c4b30f`. Shipped in the repository and the release archive; not inlined here.*
+
+---
+
+## `assets/screens/html-report.png`
+
+*Path:* `manifest-sentinel/assets/screens/html-report.png`
+
+*Binary asset — 445,575 bytes, SHA-256 `b47b6c0d446dc028757fc8789f251a35af47f7190498219c9126183aaa6b5e29`. Shipped in the repository and the release archive; not inlined here.*
 
 ---
 
@@ -1854,7 +1938,7 @@ extern "C" {
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#define AMS_CORE_VERSION "1.0.0"
+#define AMS_CORE_VERSION "1.1.0"
 #define AMS_CORE_API 1
 
 typedef enum {
@@ -8704,7 +8788,7 @@ exit $exit;
 declare(strict_types=1);
 
 const APP_NAME = 'Android Manifest Analyzer';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const GITHUB_URL = 'https://github.com/mrdineshpathro';
 const INSTAGRAM_URL = 'https://www.instagram.com/mr_dineshpatro';
 const COFFEE_URL = 'https://buymeacoffee.com/mrdineshpathro';
@@ -9332,7 +9416,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'android-manifest-analyzer'
-$script:Version = '1.0.0'
+$script:Version = '1.1.0'
 $script:SarifInformationUri = 'https://github.com/mrdineshpathro'
 
 # Severity -> rank (lower is worse).  Kept as an ordered list because
@@ -9773,7 +9857,7 @@ if __name__ == "__main__":
 
 *Path:* `manifest-sentinel/python/manifest_analyzer/__init__.py`
 
-*11 lines · 343 bytes*
+*12 lines · 372 bytes*
 
 ```python
 """Android Manifest Analyzer - static security analysis for AndroidManifest.xml.
@@ -9784,9 +9868,10 @@ Public entry points:
     manifest_analyzer.rules.*      - rule engine bridge
 """
 
-__all__ = ["__version__"]
+__all__ = ["VERSION", "__version__"]
 
-__version__ = "1.0.0"
+VERSION = "1.1.0"
+__version__ = VERSION
 ```
 
 ---
@@ -10396,7 +10481,7 @@ __all__ = [
     "strip_ansi",
 ]
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TAGLINE = "inspect \u2022 detect \u2022 secure"
 
 LINKS: tuple[tuple[str, str], ...] = (
@@ -12508,7 +12593,7 @@ def load_engine(
 
 *Path:* `manifest-sentinel/python/manifest_analyzer/severity.py`
 
-*250 lines · 7,792 bytes*
+*252 lines · 7,836 bytes*
 
 ```python
 """Severity model, CWE table and finding dataclasses.
@@ -12524,6 +12609,8 @@ import enum
 import hashlib
 import json
 from typing import Any
+
+from . import VERSION as TOOL_VERSION
 
 __all__ = [
     "Severity",
@@ -12747,7 +12834,7 @@ class ScanResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "tool": "android-manifest-analyzer",
-            "version": "1.0.0",
+            "version": TOOL_VERSION,
             "target": self.target,
             "package": self.package,
             "version_code": self.version_code,
@@ -12887,7 +12974,7 @@ def assert_lists_equal(test: unittest.TestCase, left, right, label: str) -> None
 
 *Path:* `manifest-sentinel/python/tests/test_cli.py`
 
-*324 lines · 13,675 bytes*
+*326 lines · 13,729 bytes*
 
 ```python
 """End-to-end CLI behaviour: exit codes, formats, history, dependencies."""
@@ -13038,7 +13125,9 @@ class MetadataCommandTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, CLI, "--version"],
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("1.0.0", proc.stdout)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(VERSION, proc.stdout)
 
     def test_about(self):
         proc = subprocess.run([sys.executable, CLI, "--about"],
@@ -13970,7 +14059,7 @@ if __name__ == "__main__":
 
 *Path:* `manifest-sentinel/python/tests/test_reporting.py`
 
-*307 lines · 12,713 bytes*
+*311 lines · 12,826 bytes*
 
 ```python
 """Banner, text/JSON/HTML reporting and the summary line."""
@@ -14066,7 +14155,9 @@ class BannerTests(unittest.TestCase):
 
     def test_about_text(self):
         text = banner.about_text()
-        self.assertIn("Android Manifest Analyzer v1.0.0", text)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(f"Android Manifest Analyzer v{VERSION}", text)
         self.assertIn("inspect | detect | secure", text)
         for url in LINKS:
             self.assertIn(url, text)
@@ -14142,7 +14233,9 @@ class ReportJsonTests(unittest.TestCase):
                     "summary"):
             self.assertIn(key, document)
         self.assertEqual(document["tool"], "android-manifest-analyzer")
-        self.assertEqual(document["version"], "1.0.0")
+        from python.manifest_analyzer import VERSION
+
+        self.assertEqual(document["version"], VERSION)
         self.assertEqual(document["exit_code"], 1)
         self.assertEqual(len(document["findings"]), 18)
         self.assertEqual(document["counts"]["Critical"], 2)
@@ -15065,7 +15158,7 @@ require 'csv'
 require 'time'
 
 module ReportTools
-  VERSION = '1.0.0'
+  VERSION = '1.1.0'
   SEVERITY_ORDER = { 'Critical' => 5, 'High' => 4, 'Medium' => 3, 'Low' => 2, 'Info' => 1 }.freeze
   SEVERITIES = SEVERITY_ORDER.keys.freeze
 
@@ -15336,7 +15429,7 @@ end
 
 *Path:* `manifest-sentinel/ruby/test/report_tools_test.rb`
 
-*164 lines · 5,511 bytes*
+*164 lines · 5,524 bytes*
 
 ```ruby
 # frozen_string_literal: true
@@ -15393,7 +15486,7 @@ class ReportToolsTest < Minitest::Test
   end
 
   def test_version
-    assert_equal '1.0.0', ReportTools::VERSION
+    assert_match(/\A\d+\.\d+\.\d+\z/, ReportTools::VERSION)
   end
 
   def test_load_report_from_hash
@@ -15724,7 +15817,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 REPO_URL="https://github.com/mrdineshpathro"
 INSTAGRAM_URL="https://www.instagram.com/mr_dineshpatro"
 COFFEE_URL="https://buymeacoffee.com/mrdineshpathro"
@@ -16080,7 +16173,7 @@ version = 3
 
 [[package]]
 name = "permguard"
-version = "1.0.0"
+version = "1.1.0"
 ```
 
 ---
@@ -16094,7 +16187,7 @@ version = "1.0.0"
 ```toml
 [package]
 name = "permguard"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.70"
 description = "Safe parser and normalizer for Android permission strings (part of Android Manifest Analyzer)"
@@ -17474,6 +17567,324 @@ CREATE INDEX IF NOT EXISTS idx_scans_date ON scans(scanned_at);
   },
   "summary": "CRITICAL: 3 finding(s) (1 critical, 1 high, 1 medium, 0 low, 0 info)"
 }
+```
+
+---
+
+## `tools/ansi-to-svg.js`
+
+*Path:* `manifest-sentinel/tools/ansi-to-svg.js`
+
+*218 lines · 7,727 bytes*
+
+```javascript
+#!/usr/bin/env node
+// Render a captured ANSI terminal transcript to an SVG "terminal window".
+//
+//   AMS_FORCE_COLOR=1 ./run.sh samples/vulnerable-manifest.xml \
+//     | node tools/ansi-to-svg.js --title "manifest-analyzer" \
+//            --out assets/demo-terminal.svg --rows 30 --cols 108
+//
+// Supports the SGR codes the analyzer emits: reset, bold, dim, 256-colour and
+// basic foreground colours. Anything else is ignored, so a stray escape never
+// corrupts the drawing. No dependencies.
+const fs = require('node:fs');
+
+const args = process.argv.slice(2);
+function opt(name, fallback) {
+  const index = args.indexOf(`--${name}`);
+  return index === -1 ? fallback : args[index + 1];
+}
+const title = opt('title', 'manifest-analyzer');
+const outPath = opt('out', 'assets/demo-terminal.svg');
+const rows = Number(opt('rows', 30));
+const cols = Number(opt('cols', 108));
+const prompt = opt('prompt', '$ ');
+
+const input = fs.readFileSync(0, 'utf8');
+
+// xterm 256-colour palette (the 16 base colours plus the 6x6x6 cube and greys).
+const BASE16 = [
+  '#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5',
+  '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff',
+];
+function palette(n) {
+  if (n < 16) return BASE16[n];
+  if (n < 232) {
+    const q = [0, 95, 135, 175, 215, 255];
+    const i = n - 16;
+    return `rgb(${q[Math.floor(i / 36)]},${q[Math.floor((i % 36) / 6)]},${q[i % 6]})`;
+  }
+  const v = 8 + (n - 232) * 10;
+  return `rgb(${v},${v},${v})`;
+}
+
+const DEFAULT_FG = '#c9d1d9';
+const cells = [[]]; // array of lines, each an array of {ch, fg, bold, dim}
+let fg = DEFAULT_FG;
+let bold = false;
+let dim = false;
+
+// The bundled font subset has no box-drawing glyphs; draw them as ASCII so the
+// SVG matches what a terminal without a fallback font shows anyway.
+const ASCII_FALLBACK = new Map([
+  ['\u2500', '-'], ['\u2501', '-'], ['\u2502', '|'], ['\u2503', '|'],
+  ['\u250c', '+'], ['\u250f', '+'], ['\u2510', '+'], ['\u2513', '+'],
+  ['\u2514', '+'], ['\u2517', '+'], ['\u2518', '+'], ['\u251b', '+'],
+  ['\u251c', '+'], ['\u2523', '+'], ['\u2524', '+'], ['\u252b', '+'],
+  ['\u252c', '+'], ['\u2533', '+'], ['\u2534', '+'], ['\u253b', '+'],
+  ['\u253c', '+'], ['\u254b', '+'],
+]);
+
+function push(ch) {
+  if (ASCII_FALLBACK.has(ch)) ch = ASCII_FALLBACK.get(ch);
+  if (ch === '\n') {
+    cells.push([]);
+  } else if (ch === '\r') {
+    // carriage returns only move the cursor; irrelevant for a transcript
+  } else if (ch === '\t') {
+    const line = cells[cells.length - 1];
+    const pad = 4 - (line.length % 4);
+    for (let i = 0; i < pad; i += 1) line.push({ ch: ' ', fg, bold, dim });
+  } else {
+    cells[cells.length - 1].push({ ch, fg, bold, dim });
+  }
+}
+
+for (let i = 0; i < input.length; i += 1) {
+  const c = input[i];
+  if (c !== '\u001b') {
+    push(c);
+    continue;
+  }
+  if (input[i + 1] !== '[') continue; // not a CSI sequence
+  const end = input.indexOf('m', i + 2);
+  if (end === -1) continue;
+  const codes = input.slice(i + 2, end).split(';').map((v) => Number(v || 0));
+  for (let k = 0; k < codes.length; k += 1) {
+    const code = codes[k];
+    if (code === 0) {
+      fg = DEFAULT_FG;
+      bold = false;
+      dim = false;
+    } else if (code === 1) bold = true;
+    else if (code === 2) dim = true;
+    else if (code === 22) {
+      bold = false;
+      dim = false;
+    } else if (code === 38 && codes[k + 1] === 5) {
+      fg = palette(codes[k + 2]);
+      k += 2;
+    } else if (code === 39) fg = DEFAULT_FG;
+    else if (code >= 30 && code <= 37) fg = palette(code - 30);
+    else if (code >= 90 && code <= 97) fg = palette(code - 90 + 8);
+  }
+  i = end;
+}
+
+// Trim leading and trailing blank lines, pad to a stable size, wrap long lines.
+const raw = cells.map((line) => {
+  const text = [];
+  for (const cell of line) text.push(cell);
+  return text;
+});
+const isBlank = (line) => line.every((cell) => cell.ch === ' ');
+let firstNonBlank = raw.findIndex((line) => !isBlank(line));
+if (firstNonBlank === -1) firstNonBlank = 0;
+const lastNonBlank = raw.reduce((acc, line, index) => (isBlank(line) ? acc : index), firstNonBlank);
+const lines = raw.slice(firstNonBlank, lastNonBlank + 1);
+
+const LIMIT = cols - 2;
+function indentOf(line) {
+  const match = line.map((cell) => cell.ch).join('').match(/^\s*/);
+  return match ? match[0].length : 0;
+}
+const wrapped = [];
+for (const line of lines) {
+  if (line.length <= LIMIT) {
+    wrapped.push(line);
+    continue;
+  }
+  const indent = indentOf(line);
+  let current = line;
+  while (current.length > LIMIT) {
+    // Prefer breaking at the last space inside the limit; fall back to a hard cut.
+    let cut = -1;
+    for (let i = LIMIT - 1; i > indent; i -= 1) {
+      if (current[i].ch === ' ') {
+        cut = i;
+        break;
+      }
+    }
+    if (cut <= 0) cut = LIMIT;
+    wrapped.push(current.slice(0, cut));
+    const rest = current.slice(cut);
+    while (rest.length && rest[0].ch === ' ') rest.shift();
+    const prefix = [];
+    for (let i = 0; i < indent; i += 1) {
+      prefix.push({ ch: ' ', fg: DEFAULT_FG, bold: false, dim: false });
+    }
+    current = prefix.concat(rest);
+  }
+  wrapped.push(current);
+}
+while (wrapped.length < rows) wrapped.push([]);
+
+const CHAR_W = 8.4;
+const LINE_H = 19;
+const PAD_X = 26;
+const PAD_TOP = 60;
+const W = Math.round(cols * CHAR_W + PAD_X * 2);
+const H = Math.round(PAD_TOP + rows * LINE_H + 26);
+
+const esc = (s) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Group adjacent cells with identical styling into one <tspan>.
+function tspans(line, y) {
+  const parts = [];
+  let run = null;
+  const flush = () => {
+    if (!run || !run.text) return;
+    const weight = run.bold ? ' font-weight="700"' : '';
+    const opacity = run.dim ? ' opacity="0.62"' : '';
+    parts.push(
+      `<tspan fill="${run.fg}"${weight}${opacity}>${esc(run.text)}</tspan>`
+    );
+    run = null;
+  };
+  for (const cell of line) {
+    if (!run || run.fg !== cell.fg || run.bold !== cell.bold || run.dim !== cell.dim) {
+      flush();
+      run = { fg: cell.fg, bold: cell.bold, dim: cell.dim, text: cell.ch };
+    } else {
+      run.text += cell.ch;
+    }
+  }
+  flush();
+  return `<text x="${PAD_X}" y="${y}" xml:space="preserve">${parts.join('')}</text>`;
+}
+
+const body = wrapped
+  .map((line, index) => tspans(line, PAD_TOP + index * LINE_H + 14))
+  .join('\n  ');
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="13.2">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#21262d"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <clipPath id="screen"><rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="12"/></clipPath>
+  </defs>
+  <g clip-path="url(#screen)">
+    <rect width="${W}" height="${H}" fill="#0d1117"/>
+    <rect width="${W}" height="46" fill="url(#chrome)"/>
+    <circle cx="26" cy="23" r="6.5" fill="#ff5f57"/>
+    <circle cx="48" cy="23" r="6.5" fill="#febc2e"/>
+    <circle cx="70" cy="23" r="6.5" fill="#28c840"/>
+    <text x="${W / 2}" y="28" text-anchor="middle" fill="#8b949e" font-size="12.5">${esc(title)}</text>
+    ${prompt ? `<text x="${PAD_X}" y="${PAD_TOP - 12}" fill="#00ff9c">${esc(prompt)}</text>` : ''}
+    <g fill="${DEFAULT_FG}">
+  ${body}
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="12" fill="none" stroke="#30363d"/>
+</svg>
+`;
+
+fs.mkdirSync(require('node:path').dirname(outPath), { recursive: true });
+fs.writeFileSync(outPath, svg);
+console.log(`${outPath}: ${W}x${H}, ${wrapped.length} rows from ${lines.length} lines`);
+```
+
+---
+
+## `tools/check-readme.py`
+
+*Path:* `manifest-sentinel/tools/check-readme.py`
+
+*78 lines · 2,788 bytes*
+
+```python
+#!/usr/bin/env python3
+"""Lint README.md: images exist, anchors resolve, code fences balance.
+
+Catches the two failure modes that are invisible in a terminal preview but
+obvious on GitHub: a broken image path and a table-of-contents link that points
+at an anchor that no longer exists.
+
+Usage: python3 tools/check-readme.py [README.md]
+Exit:  0 clean, 1 problems, 2 file missing.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def check(path: str) -> list[str]:
+    problems: list[str] = []
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+
+    # 1) fenced code blocks must be balanced and closed
+    fences = re.findall(r"(?m)^(`{3,})", text)
+    if len(fences) % 2:
+        problems.append(f"{path}: unbalanced code fences ({len(fences)})")
+
+    # 2) every <img src> / ![](...) must exist relative to the repository root
+    images = re.findall(r'<img\s+src="([^"]+)"', text)
+    images += re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text)
+    for image in images:
+        if image.startswith(("http://", "https://")):
+            continue
+        target = os.path.join(REPO, image)
+        if not os.path.isfile(target):
+            problems.append(f"{path}: missing image {image}")
+
+    # 3) internal links must hit an explicit anchor or a heading slug
+    anchors = set(re.findall(r'<a id="([^"]+)"></a>', text))
+    for heading in re.findall(r"(?m)^#{1,6}\s+(.+)$", text):
+        slug = re.sub(r"[^\w\s-]", "", heading.strip().lower())
+        anchors.add(re.sub(r"\s+", "-", slug).strip("-"))
+    for target in re.findall(r"\]\(#([^)]+)\)", text):
+        if target not in anchors:
+            problems.append(f"{path}: broken anchor #{target}")
+
+    # 4) referenced local docs must exist
+    for link in re.findall(r"\]\(([^)#:]+)\)", text):
+        if link.startswith(("assets/", "http", "mailto")):
+            continue
+        if link.endswith("/"):
+            if not os.path.isdir(os.path.join(REPO, link.rstrip("/"))):
+                problems.append(f"{path}: missing directory {link}")
+        elif "." in os.path.basename(link):
+            if not os.path.isfile(os.path.join(REPO, link)):
+                problems.append(f"{path}: missing file {link}")
+
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    path = argv[0] if argv else os.path.join(REPO, "README.md")
+    if not os.path.isfile(path):
+        sys.stderr.write(f"check-readme: {path} not found\n")
+        return 2
+    problems = check(path)
+    for problem in problems:
+        print(f"FAIL {problem}")
+    if not problems:
+        print(f"ok   {path} (images, anchors and fences)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
 ```
 
 ---

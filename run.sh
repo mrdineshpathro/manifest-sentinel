@@ -26,7 +26,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 REPO_URL="https://github.com/mrdineshpathro"
 INSTAGRAM_URL="https://www.instagram.com/mr_dineshpatro"
 COFFEE_URL="https://buymeacoffee.com/mrdineshpathro"

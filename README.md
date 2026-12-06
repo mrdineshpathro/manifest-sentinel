@@ -267,7 +267,7 @@ The banner is shown unless `--no-banner` is given or `NO_COLOR` is set.
 ```json
 {
   "tool": "android-manifest-analyzer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "target": "samples/vulnerable-manifest.xml",
   "package": "com.example.vuln",
   "counts": {"Critical": 2, "High": 4, "Medium": 11, "Low": 1, "Info": 0},
@@ -638,7 +638,34 @@ python3 tools/package-release.py --tag v1.0.0    # explicit tag
 ```
 
 `tools/package-release.py` shells out to `git archive`, so the output is
-byte-identical to the tagged source. **v1.0.0** checksums:
+byte-identical to the tagged source.
+
+### 🏷️ Tag conventions
+
+| Pattern | Meaning |
+|---|---|
+| `v1.1.0` | toolkit release — CI-verified, notes on the Releases page |
+| `permguard-v1.1.0` | Rust permission guard |
+| `powershell-v1.1.0` | PowerShell report parser |
+| `ruby-v1.1.0` | Ruby report tools |
+| `php-dashboard-v1.1.0` | PHP history dashboard |
+
+```bash
+git tag -l                       # every tag
+git tag -l 'permguard-*'         # one component
+git checkout v1.1.0              # a released tree
+git describe --tags --abbrev=0   # newest release
+```
+
+The same topics are declared for the repository itself; apply them with an
+admin token:
+
+```bash
+./tools/set-repo-metadata.sh            # dry run, prints the values
+./tools/set-repo-metadata.sh --apply    # needs repo admin
+```
+
+**v1.0.0** checksums:
 
 ```
 541df83314c099d2358247320681c075ca3084137fe796025f6477c1b946fb38  manifest-sentinel-1.0.0.tar.gz
@@ -663,6 +690,6 @@ MIT — see [LICENSE](LICENSE).
 
 **If this saved you a review, a ⭐ helps other people find it.**
 
-<sub>Android Manifest Analyzer v1.0.0 · 🔍 inspect • 🎯 detect • 🔒 secure</sub>
+<sub>Android Manifest Analyzer v1.1.0 · 🔍 inspect • 🎯 detect • 🔒 secure</sub>
 
 </div>

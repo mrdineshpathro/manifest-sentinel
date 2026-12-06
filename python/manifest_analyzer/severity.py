@@ -12,6 +12,8 @@ import hashlib
 import json
 from typing import Any
 
+from . import VERSION as TOOL_VERSION
+
 __all__ = [
     "Severity",
     "SEVERITY_ORDER",
@@ -234,7 +236,7 @@ class ScanResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "tool": "android-manifest-analyzer",
-            "version": "1.0.0",
+            "version": TOOL_VERSION,
             "target": self.target,
             "package": self.package,
             "version_code": self.version_code,

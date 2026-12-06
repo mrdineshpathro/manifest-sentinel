@@ -24,7 +24,7 @@ __all__ = [
     "strip_ansi",
 ]
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TAGLINE = "inspect \u2022 detect \u2022 secure"
 
 LINKS: tuple[tuple[str, str], ...] = (

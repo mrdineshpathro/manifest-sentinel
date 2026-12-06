@@ -73,7 +73,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $script:ToolName = 'android-manifest-analyzer'
-$script:Version = '1.0.0'
+$script:Version = '1.1.0'
 $script:SarifInformationUri = 'https://github.com/mrdineshpathro'
 
 # Severity -> rank (lower is worse).  Kept as an ordered list because

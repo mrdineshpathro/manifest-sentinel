@@ -91,7 +91,9 @@ class BannerTests(unittest.TestCase):
 
     def test_about_text(self):
         text = banner.about_text()
-        self.assertIn("Android Manifest Analyzer v1.0.0", text)
+        from python.manifest_analyzer import VERSION
+
+        self.assertIn(f"Android Manifest Analyzer v{VERSION}", text)
         self.assertIn("inspect | detect | secure", text)
         for url in LINKS:
             self.assertIn(url, text)
@@ -167,7 +169,9 @@ class ReportJsonTests(unittest.TestCase):
                     "summary"):
             self.assertIn(key, document)
         self.assertEqual(document["tool"], "android-manifest-analyzer")
-        self.assertEqual(document["version"], "1.0.0")
+        from python.manifest_analyzer import VERSION
+
+        self.assertEqual(document["version"], VERSION)
         self.assertEqual(document["exit_code"], 1)
         self.assertEqual(len(document["findings"]), 18)
         self.assertEqual(document["counts"]["Critical"], 2)

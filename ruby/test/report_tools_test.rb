@@ -52,7 +52,7 @@ class ReportToolsTest < Minitest::Test
   end
 
   def test_version
-    assert_equal '1.0.0', ReportTools::VERSION
+    assert_match(/\A\d+\.\d+\.\d+\z/, ReportTools::VERSION)
   end
 
   def test_load_report_from_hash
