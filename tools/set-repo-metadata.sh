@@ -27,15 +27,16 @@ done
 
 command -v gh >/dev/null 2>&1 || { echo "gh is required" >&2; exit 2; }
 
+# full copy, alternatives and the reasoning: docs/REPO-METADATA.md
 DESCRIPTION="🛡️ Read-only security audit for AndroidManifest.xml files and APKs. 11 CWE-mapped rules, APK/aapt2 parsing, text/JSON/HTML/SARIF reports, SQLite history, CI-ready exit codes — Python, C, C++, Go, Rust, JS, Ruby, Perl, PHP."
 
 HOMEPAGE="https://github.com/mrdineshpathro/manifest-sentinel/releases"
 
 TOPICS=(
     android android-security androidmanifest apk static-analysis
-    security-audit security-tools cwe vulnerability-scanner sarif
-    devsecops cybersecurity cli python c cpp rust golang
-    manifest-analyzer penetration-testing
+    security-audit security-tools cwe sarif devsecops
+    vulnerability-scanner mobile-security ci-cd cli python rust
+    golang cybersecurity manifest-analyzer penetration-testing
 )
 
 echo "repository : $REPO"
