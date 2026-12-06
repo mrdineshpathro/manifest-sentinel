@@ -50,11 +50,21 @@ def main(argv: list[str]) -> int:
     else:
         # Default to the newest release tag, not HEAD: the working branch may
         # not contain the tag, and an edited tree must not yield "dirty" names.
+        # Component tags live alongside release tags (permguard-v1.1.0,
+        # php-dashboard-v1.1.0, ...), so `git describe` alone can pick the wrong
+        # one. Restrict the match to `v<major>.<minor>.<patch>`.
         try:
-            ref = git("describe", "--tags", "--abbrev=0", "HEAD,origin/main,main")
+            ref = git(
+                "describe", "--tags", "--abbrev=0",
+                "--match", "v[0-9]*.[0-9]*.[0-9]*",
+                "HEAD,origin/main,main",
+            )
         except SystemExit:
             try:
-                ref = git("describe", "--tags", "--abbrev=0", "main")
+                ref = git(
+                    "describe", "--tags", "--abbrev=0",
+                    "--match", "v[0-9]*.[0-9]*.[0-9]*", "main",
+                )
             except SystemExit:
                 raise SystemExit("no release tags found: pass --tag (e.g. --tag v1.0.0)")
         version = ref.lstrip("v")
