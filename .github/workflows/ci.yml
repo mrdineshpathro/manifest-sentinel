@@ -1,0 +1,209 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "arena/*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyyaml
+      - run: python3 tools/check-workflow.py
+
+  python:
+    name: Python CLI and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install native build deps
+        run: sudo apt-get update && sudo apt-get install -y nasm build-essential
+      - name: Build C core and C++ engine
+        run: make c cpp
+      - name: Run the unittest suite (includes native/Python parity)
+        run: python3 -m unittest discover -s python/tests -t . -v
+      - name: CLI smoke test - clean manifest exits 0
+        run: ./run.sh samples/clean-manifest.xml --no-banner --quiet
+      - name: CLI smoke test - vulnerable manifest exits 1
+        run: |
+          set +e
+          ./run.sh samples/vulnerable-manifest.xml --no-banner --quiet
+          rc=$?
+          test "$rc" -eq 1
+
+  c-cpp:
+    name: C and C++ unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nasm build-essential
+      - run: make -C c BUILD_DIR=../build test
+      - run: make -C cpp test
+
+  node:
+    name: HTML report generator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node --test js/test/*.test.js
+
+  go:
+    name: Go batch scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+      - run: cd go/batchscan && go test -v .
+
+  rust:
+    name: Rust permguard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd rust && cargo test --release
+
+
+  ruby:
+    name: Ruby report tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+      - name: Unit tests
+        run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - name: CLI self-test
+        run: |
+          set +e
+          out=$(ruby -Iruby/lib ruby/bin/report-tools.rb --self-test 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=ruby self-test rc=$rc::$msg"
+          fi
+          exit "$rc"
+      - name: CLI against a real report
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json
+      - name: CLI diff exits 0 when nothing regressed
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb diff tests/fixtures/report-sample.json tests/fixtures/report-sample.json
+
+  php:
+    name: PHP dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_sqlite, sqlite3
+      - name: Lint
+        run: php -l php/index.php
+      - name: Empty state on a fresh checkout
+        run: |
+          php -S 127.0.0.1:8080 -t php >/tmp/php.log 2>&1 &
+          sleep 2
+          code=$(curl -s -o /tmp/empty.html -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "HTTP $code (empty state)"
+          if [ "$code" != "200" ]; then
+            echo "::error title=php empty state HTTP $code::$(head -c 600 /tmp/empty.html | tr '\n' ' ')"
+            tail -20 /tmp/php.log
+            exit 1
+          fi
+          grep -q 'No scan history yet' /tmp/empty.html
+          kill %1 2>/dev/null || true
+      - name: Dashboard renders a recorded scan
+        run: |
+          rm -f /tmp/dash.db
+          python3 python/manifest-analyzer samples/vulnerable-manifest.xml \
+            --db /tmp/dash.db --quiet >/dev/null || true
+          MANIFEST_HISTORY=/tmp/dash.db
+          export MANIFEST_HISTORY
+          test -s /tmp/dash.db
+          php -S 127.0.0.1:8080 -t php >/tmp/php2.log 2>&1 &
+          sleep 2
+          for path in "/" "/?scan=1" "/?view=rules"; do
+            code=$(curl -s -o /tmp/page.html -w '%{http_code}' "http://127.0.0.1:8080$path")
+            echo "HTTP $code $path"
+            if [ "$code" != "200" ]; then
+              echo "::error title=php $path HTTP $code::$(head -c 600 /tmp/page.html | tr '\n' ' ')"
+              tail -20 /tmp/php2.log
+              exit 1
+            fi
+          done
+          grep -qi 'Android Manifest Analyzer' /tmp/page.html
+          kill %1 2>/dev/null || true
+
+  perl:
+    name: Perl aapt parser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: perl perl/aapt-permissions.pl --self-test
+
+  powershell:
+    name: PowerShell report parser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSVersionTable | Out-String | Write-Host
+          Get-ChildItem -Force ./powershell | Format-Table Name, Length | Out-String | Write-Host
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./powershell/Invoke-ManifestReport.ps1),
+            [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host ("PARSE {0}:{1} {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+          } else { Write-Host 'parse: clean' }
+      - name: Self test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $PWD 'selftest.log'
+          try {
+            & ./powershell/Invoke-ManifestReport.ps1 -SelfTest *>&1 | Tee-Object -FilePath $log | Out-Host
+            $code = $LASTEXITCODE
+            Write-Host ("EXITCODE={0}" -f $code)
+          } catch {
+            $code = 9
+            Write-Host ("THREW: {0}" -f $_)
+            Write-Host ("AT: {0}" -f $_.ScriptStackTrace)
+            ("THREW: {0} AT: {1}" -f $_, $_.ScriptStackTrace) | Add-Content $log
+          }
+          if ($code -ne 0) {
+            $text = if (Test-Path $log) { (Get-Content $log -Raw) } else { '' }
+            $text = ($text -replace '[\r\n]+', ' ').Trim()
+            if ($text.Length -gt 900) { $text = $text.Substring(0, 900) }
+            Write-Host ("::error title=pwsh self-test rc=$($code)::$text")
+          }
+          exit $code

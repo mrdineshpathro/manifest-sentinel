@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android Manifest Analyzer - 1024x1024 avatar.
+     Flat, minimal vector: dark canvas with a neon accent, an original robot
+     mascot head (not the official Android robot), an XML tag and a magnifier. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
+     viewBox="0 0 1024 1024" role="img"
+     aria-label="Android Manifest Analyzer avatar">
+  <title>Android Manifest Analyzer</title>
+
+  <!-- canvas -->
+  <rect width="1024" height="1024" fill="#0D1117"/>
+  <rect x="40" y="40" width="944" height="944" rx="176" fill="none"
+        stroke="#00FF9C" stroke-opacity="0.22" stroke-width="6"/>
+
+  <!-- subtle orbit rings -->
+  <circle cx="512" cy="472" r="318" fill="none" stroke="#00FF9C"
+          stroke-opacity="0.10" stroke-width="3"/>
+  <circle cx="512" cy="472" r="368" fill="none" stroke="#00FF9C"
+          stroke-opacity="0.06" stroke-width="2"/>
+
+  <!-- ears -->
+  <rect x="214" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
+  <rect x="758" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
+
+  <!-- antenna -->
+  <rect x="500" y="196" width="24" height="72" rx="12" fill="#00FF9C"/>
+  <circle cx="512" cy="176" r="38" fill="none" stroke="#00FF9C" stroke-width="18"/>
+
+  <!-- head -->
+  <rect x="266" y="260" width="492" height="382" rx="112" fill="#0F1A22"
+        stroke="#00FF9C" stroke-width="14"/>
+  <!-- visor -->
+  <rect x="318" y="336" width="388" height="216" rx="64" fill="#00FF9C"/>
+
+  <!-- eyes -->
+  <rect x="392" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
+  <rect x="580" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
+
+  <!-- mouth grill -->
+  <rect x="414" y="596" width="196" height="26" rx="13" fill="#00FF9C"/>
+  <rect x="458" y="596" width="12" height="26" fill="#0D1117"/>
+  <rect x="500" y="596" width="12" height="26" fill="#0D1117"/>
+  <rect x="542" y="596" width="12" height="26" fill="#0D1117"/>
+
+  <!-- XML tag, lower left -->
+  <g fill="none" stroke="#00FF9C" stroke-width="20" stroke-linecap="round"
+     stroke-linejoin="round">
+    <path d="M214 664 L150 726 L214 788"/>
+    <path d="M378 664 L442 726 L378 788"/>
+    <path d="M304 648 L288 806"/>
+  </g>
+
+  <!-- magnifier, lower right -->
+  <g transform="translate(700 690)">
+    <circle cx="0" cy="0" r="96" fill="none" stroke="#00FF9C" stroke-width="26"/>
+    <circle cx="0" cy="0" r="96" fill="#00FF9C" fill-opacity="0.08"/>
+    <path d="M70 70 L158 158" stroke="#00FF9C" stroke-width="34"
+          stroke-linecap="round"/>
+    <!-- shield check inside the lens -->
+    <path d="M0 -48 L34 -32 L34 4 C34 30 16 46 0 54 C-16 46 -34 30 -34 4 L-34 -32 Z"
+          fill="none" stroke="#00FF9C" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M-16 4 L-4 18 L20 -12" fill="none" stroke="#00FF9C"
+          stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="512" y="880" text-anchor="middle" fill="#E6EDF3"
+        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
+        font-size="54" font-weight="700" letter-spacing="1">Android Manifest</text>
+  <text x="512" y="944" text-anchor="middle" fill="#00FF9C"
+        font-family="'JetBrains Mono','DejaVu Sans Mono',monospace"
+        font-size="54" font-weight="700" letter-spacing="1">Analyzer</text>
+</svg>

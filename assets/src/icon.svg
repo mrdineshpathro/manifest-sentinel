@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android Manifest Analyzer - transparent icon (512x512 canvas, no
+     background rectangle).  Same mascot as the avatar, no wordmark. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"
+     viewBox="0 0 1024 1024" role="img"
+     aria-label="Android Manifest Analyzer icon">
+  <title>Android Manifest Analyzer</title>
+
+  <!-- ears -->
+  <rect x="214" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
+  <rect x="758" y="386" width="52" height="152" rx="26" fill="#00FF9C"/>
+
+  <!-- antenna -->
+  <rect x="500" y="196" width="24" height="72" rx="12" fill="#00FF9C"/>
+  <circle cx="512" cy="176" r="38" fill="none" stroke="#00FF9C" stroke-width="18"/>
+
+  <!-- head: transparent inside so the icon works on any background -->
+  <rect x="266" y="260" width="492" height="382" rx="112" fill="#0D1117"
+        fill-opacity="0.92" stroke="#00FF9C" stroke-width="18"/>
+
+  <!-- visor -->
+  <rect x="318" y="336" width="388" height="216" rx="64" fill="#00FF9C"/>
+
+  <!-- eyes -->
+  <rect x="392" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
+  <rect x="580" y="410" width="52" height="74" rx="26" fill="#0D1117"/>
+
+  <!-- mouth grill -->
+  <rect x="414" y="596" width="196" height="26" rx="13" fill="#00FF9C"/>
+  <rect x="458" y="596" width="12" height="26" fill="#0D1117"/>
+  <rect x="500" y="596" width="12" height="26" fill="#0D1117"/>
+  <rect x="542" y="596" width="12" height="26" fill="#0D1117"/>
+
+  <!-- XML tag -->
+  <g fill="none" stroke="#00FF9C" stroke-width="22" stroke-linecap="round"
+     stroke-linejoin="round">
+    <path d="M212 690 L140 756 L212 822"/>
+    <path d="M388 690 L460 756 L388 822"/>
+    <path d="M312 672 L288 840"/>
+  </g>
+
+  <!-- magnifier with shield check -->
+  <g transform="translate(700 706)">
+    <circle cx="0" cy="0" r="96" fill="#0D1117" fill-opacity="0.9"/>
+    <circle cx="0" cy="0" r="96" fill="#00FF9C" fill-opacity="0.10"/>
+    <circle cx="0" cy="0" r="96" fill="none" stroke="#00FF9C" stroke-width="26"/>
+    <path d="M70 70 L150 150" stroke="#00FF9C" stroke-width="34" stroke-linecap="round"/>
+    <path d="M0 -48 L34 -32 L34 4 C34 30 16 46 0 54 C-16 46 -34 30 -34 4 L-34 -32 Z"
+          fill="none" stroke="#00FF9C" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M-16 4 L-4 18 L20 -12" fill="none" stroke="#00FF9C" stroke-width="12"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
