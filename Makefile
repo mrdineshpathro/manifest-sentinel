@@ -89,7 +89,12 @@ test-perl:
 test-ruby:
 	@if command -v $(RUBY) >/dev/null 2>&1; then \
 		cd ruby && $(RUBY) -Ilib -Itest test/report_tools_test.rb && \
-		$(RUBY) -Ilib -Itest test/cli_test.rb ; \
+		$(RUBY) -Ilib -Itest test/cli_test.rb && \
+		$(RUBY) -Ilib bin/report-tools.rb --self-test ; \
+	elif [ -n "$$RUBY_WASM" ] && [ -f "$$RUBY_WASM" ]; then \
+		echo "native ruby missing: using the WASI shim (tools/ruby-shim.py)"; \
+		$(PYTHON) tools/ruby-shim.py -Iruby/lib -Iruby/test ruby/test/report_tools_test.rb && \
+		$(PYTHON) tools/ruby-shim.py -Iruby/lib ruby/bin/report-tools.rb --self-test ; \
 	else echo "ruby not installed: skipping (Kali: sudo apt install ruby)"; fi
 
 test-php:

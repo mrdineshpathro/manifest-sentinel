@@ -276,7 +276,10 @@ run_test() {
         step "Ruby"
         if have ruby; then
             check "report tools tests" bash -c 'cd ruby && ruby -Ilib -Itest test/report_tools_test.rb >/dev/null'
-            check "report-tools CLI" bash -c 'ruby -Ilib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json >/dev/null'
+            check "report-tools CLI" bash -c 'ruby -Ilib ruby/bin/report-tools.rb --self-test >/dev/null'
+        elif [[ -n "${RUBY_WASM:-}" && -f "${RUBY_WASM:-}" ]]; then
+            check "report tools tests (WASI shim)" bash -c 'python3 tools/ruby-shim.py -Iruby/lib -Iruby/test ruby/test/report_tools_test.rb >/dev/null'
+            check "report-tools self-test (WASI shim)" bash -c 'python3 tools/ruby-shim.py -Iruby/lib ruby/bin/report-tools.rb --self-test >/dev/null'
         else
             printf '  %sskip%s ruby not installed\n' "$DIM" "$RESET"
         fi

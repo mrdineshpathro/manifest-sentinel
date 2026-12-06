@@ -37,11 +37,42 @@ const source = process.env.AMS_RUBY_SOURCE;
 const filename = process.env.AMS_RUBY_FILENAME || "(shim)";
 const args = JSON.parse(process.env.AMS_RUBY_ARGV || "[]");
 vm.vm.eval(`ARGV.clear; ARGV.concat(${JSON.stringify(args)})`);
-vm.vm.eval(source, { file: filename });
-if (process.env.AMS_SHIM_RESULT) {
-  const ok = vm.vm.eval("AMS_SHIM_RESULT");
-  process.exit(ok.toString() === "true" ? 0 : 1);
+// Ruby's exit/exit! raise or unwind inside the VM without reaching the host,
+// so the script's status is captured here and replayed as the node exit code.
+vm.vm.eval("module AMSShimStatus; @code = 0; def self.code=(value); @code = value; end; def self.code; @code; end; end");
+vm.vm.eval(`
+module Kernel
+  alias ams_original_exit exit
+  def exit(status = true)
+    AMSShimStatus.code = (status == true ? 0 : (status == false ? 1 : status.to_i))
+    ams_original_exit(status)
+  end
+end
+`);
+let status = 0;
+try {
+  vm.vm.eval(source, { file: filename });
+} catch (error) {
+  const message = String(error && error.message ? error.message : error);
+  if (message.includes("SystemExit") || message.includes("(exit)")) {
+    status = Number(vm.vm.eval("AMSShimStatus.code").toString());
+  } else {
+    throw error;
+  }
 }
+const defines = (name) =>
+  vm.vm.eval(`defined?(${name}) ? "yes" : "no"`).toString() === "yes";
+if (process.env.AMS_SHIM_RESULT && defines("AMS_SHIM_RESULT")) {
+  // minitest hook: AMS_SHIM_RESULT is a boolean.
+  const ok = vm.vm.eval("AMS_SHIM_RESULT");
+  status = ok.toString() === "true" ? 0 : 1;
+}
+if (defines("AMS_SELF_TEST_OK")) {
+  // report-tools.rb --self-test: boolean, same convention.
+  const ok = vm.vm.eval("AMS_SELF_TEST_OK");
+  status = ok.toString() === "true" ? 0 : 1;
+}
+process.exit(status);
 """
 
 # The WASI build has no threads and cannot report a failing exit status from
@@ -181,7 +212,6 @@ def main(argv: list[str]) -> int:
     env["AMS_RUBY_ARGV"] = json.dumps(rest)
     env["AMS_SHIM_RESULT"] = "1"
 
-
     node_modules = os.path.dirname(
         os.path.dirname(os.path.dirname(os.path.dirname(wasm)))
     )
@@ -190,7 +220,8 @@ def main(argv: list[str]) -> int:
         fh.write(RUNNER_JS)
     try:
         proc = subprocess.run(["node", "--no-warnings", runner], env=env, text=True)
-        return 0 if proc.returncode == 0 else 1
+        # exit codes are part of the contract (0 ok, 1 diff/self-test, 2 usage)
+        return proc.returncode
     finally:
         try:
             os.unlink(runner)

@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "arena/*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python CLI and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install native build deps
+        run: sudo apt-get update && sudo apt-get install -y nasm build-essential
+      - name: Build C core and C++ engine
+        run: make c cpp
+      - name: Run the unittest suite (includes native/Python parity)
+        run: python3 -m unittest discover -s python/tests -t . -v
+      - name: CLI smoke test - clean manifest exits 0
+        run: ./run.sh samples/clean-manifest.xml --no-banner --quiet
+      - name: CLI smoke test - vulnerable manifest exits 1
+        run: |
+          set +e
+          ./run.sh samples/vulnerable-manifest.xml --no-banner --quiet
+          rc=$?
+          test "$rc" -eq 1
+
+  c-cpp:
+    name: C and C++ unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nasm build-essential
+      - run: make -C c BUILD_DIR=../build test
+      - run: make -C cpp test
+
+  node:
+    name: HTML report generator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node --test js/test/*.test.js
+
+  go:
+    name: Go batch scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+      - run: cd go/batchscan && go test -v .
+
+  rust:
+    name: Rust permguard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd rust && cargo test --release
+
+  ruby:
+    name: Ruby report tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+      - run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - run: ruby -Ilib ruby/bin/report-tools.rb --self-test
+
+  php:
+    name: PHP dashboard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_sqlite, sqlite3
+      - run: php -l php/index.php
+
+  perl:
+    name: Perl aapt parser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: perl perl/aapt-permissions.pl --self-test
+
+  powershell:
+    name: PowerShell report parser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./powershell/Invoke-ManifestReport.ps1 -SelfTest

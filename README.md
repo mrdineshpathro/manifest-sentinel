@@ -322,6 +322,7 @@ perl perl/aapt-permissions.pl --fail-on-dangerous dump.txt
 ### Ruby report tools (`ruby/bin/report-tools.rb`)
 
 ```bash
+ruby/bin/report-tools.rb --self-test                  # 10 checks, no files needed
 ruby/bin/report-tools.rb summary report.json
 ruby/bin/report-tools.rb markdown report.json report.md
 ruby/bin/report-tools.rb sarif report.json report.sarif
@@ -358,9 +359,19 @@ The dashboard only issues `SELECT` statements and opens the database with
 ### Ruby without a native interpreter
 
 `tools/ruby-shim.py` runs the Ruby sources through the CRuby WASI build for
-sandboxes without `ruby` (the tests that need subprocesses or a writable
-filesystem are skipped there). It is a developer convenience only; Kali
-installs the real thing.
+sandboxes without `ruby`:
+
+```bash
+RUBY_WASM=/path/to/ruby+stdlib.wasm \
+  python3 tools/ruby-shim.py -Iruby/lib -Iruby/test ruby/test/report_tools_test.rb
+RUBY_WASM=/path/to/ruby+stdlib.wasm \
+  python3 tools/ruby-shim.py -Iruby/lib ruby/bin/report-tools.rb --self-test
+```
+
+Because WASI has no host filesystem, the suite's file-writing test is skipped
+there and `report-tools.rb --self-test` exercises every renderer from an
+in-memory report; on Kali the real interpreter runs the full suite. It is a
+developer/CI convenience only.
 
 ## Repository layout
 
@@ -413,6 +424,7 @@ node --test js/test/*.test.js                          # 8 tests
 (cd rust && cargo test --release)                      # 15 + 1 tests
 perl perl/aapt-permissions.pl --self-test              # 21 checks
 (cd ruby && ruby -Ilib -Itest test/report_tools_test.rb)  # 14 tests
+(cd ruby && ruby -Ilib bin/report-tools.rb --self-test)   # 10 checks
 ```
 
 The samples are the fixtures: `samples/clean-manifest.xml` must produce zero
