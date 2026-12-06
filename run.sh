@@ -37,6 +37,8 @@ CRASH_LOG="$STATE_DIR/crash.log"
 # palette: same values as python/manifest_analyzer/banner.py and the C banner
 # ---------------------------------------------------------------------------
 use_color() {
+    # AMS_FORCE_COLOR lets transcripts and CI capture colour on a pipe.
+    [[ -n "${AMS_FORCE_COLOR:-}" ]] && return 0
     [[ -t 1 ]] || return 1
     [[ -z "${NO_COLOR:-}" ]] || return 1
     [[ "${TERM:-}" != "dumb" ]] || return 1
@@ -56,24 +58,43 @@ if use_color; then COLOR_ARGS=(); else COLOR_ARGS=(--no-color); fi
 
 banner() {
     [[ -n "${NO_BANNER:-}" ]] && return 0
+    # Padding is computed, never hand-typed: the box must stay rectangular if
+    # VERSION or a label changes length.
+    local inner=60 label="Android Manifest Analyzer" subtitle="inspect • detect • secure"
+    # "•" is three bytes: force character counting or the padding is short.
+    local LC_ALL=C.UTF-8
+    local title_pad sub_pad left right
+    # "|" + "  " + label + " " + "v" + VERSION + pad + "|" == inner + 2
+    title_pad=$((inner - 3 - ${#label} - 1 - ${#VERSION}))
+    sub_pad=$((inner - 2 - ${#subtitle}))
+    local hbar
+    hbar=$(printf '%*s' "$inner" '' | tr ' ' '-')
     if use_color; then
-        cat <<EOF
+        left="${ACCENT}┌"; right="${ACCENT}┐"
+        printf '
+%s%s%s%s
+' "$left" "$hbar" "$right" "$RESET"
+        printf '%s│%s  %s%s%s %s%s%s%*s%s│%s
+' \
+            "$ACCENT" "$RESET" "$BOLD" "$label" "$RESET" "$DIM" "v$VERSION" "$RESET" \
+            "$title_pad" "" "$ACCENT" "$RESET"
+        printf '%s│%s  %s%s%s%*s%s│%s
+' \
+            "$ACCENT" "$RESET" "$DIM" "$subtitle" "$RESET" "$sub_pad" "" "$ACCENT" "$RESET"
+        printf '%s└%s%s%s┘%s
 
-${ACCENT}┌──────────────────────────────────────────────────────────────┐${RESET}
-${ACCENT}│${RESET}  ${BOLD}Android Manifest Analyzer${RESET} ${DIM}v${VERSION}${RESET}                              ${ACCENT}│${RESET}
-${ACCENT}│${RESET}  ${DIM}inspect • detect • secure${RESET}                                    ${ACCENT}│${RESET}
-${ACCENT}└──────────────────────────────────────────────────────────────┘${RESET}
-
-EOF
+' "$ACCENT" "$hbar" "$ACCENT" "$RESET" "$RESET"
     else
-        cat <<EOF
+        printf '
++%s+
+' "$hbar"
+        printf '|  %s v%s%*s|
+' "$label" "$VERSION" "$title_pad" ""
+        printf '|  %s%*s|
+' "$subtitle" "$sub_pad" ""
+        printf '+%s+
 
-+--------------------------------------------------------------+
-|  Android Manifest Analyzer v${VERSION}                              |
-|  inspect - detect - secure                                   |
-+--------------------------------------------------------------+
-
-EOF
+' "$hbar"
     fi
 }
 

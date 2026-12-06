@@ -49,10 +49,12 @@ class BannerTests(unittest.TestCase):
         rules = [line for line in banner.BANNER.splitlines()
                  if line.startswith("  +")]
         self.assertEqual(len(rules), 2)
-        # The rule lines are one character wider than the row lines
-        # (the border '+' also starts and ends them).
+        # Every framed line must be exactly as wide as the rules; the old
+        # padding made the row lines one column narrower.
         self.assertEqual(len(rules[0]), len(rules[1]))
-        self.assertEqual(len(rules[0]), len(rows[0]) + 1)
+        self.assertEqual(len(rules[0]), len(rows[0]))
+        for row in rows:
+            self.assertEqual(len(row), len(rules[0]))
 
     def test_no_color_environment(self):
         old = dict(os.environ)
@@ -282,3 +284,24 @@ class HtmlReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BannerLayoutTests(unittest.TestCase):
+    """The banner box must be rectangular: every framed line the same width."""
+
+    def test_every_box_line_has_the_same_width(self):
+        from python.manifest_analyzer import banner as banner_mod
+
+        text = banner_mod.render_banner(False)
+        framed = [line for line in text.splitlines() if line.strip().startswith(("+", "|"))]
+        self.assertGreaterEqual(len(framed), 4)
+        widths = {len(line.strip()) for line in framed}
+        self.assertEqual(len(widths), 1, f"ragged banner box: {sorted(widths)}")
+
+    def test_title_row_matches_the_rule_width(self):
+        from python.manifest_analyzer import banner as banner_mod
+
+        text = banner_mod.render_banner(False)
+        lines = [line.strip() for line in text.splitlines() if line.strip().startswith(("+", "|"))]
+        rule = next(line for line in lines if line.startswith("+"))
+        title = next(line for line in lines if "ANDROID MANIFEST ANALYZER" in line)
+        self.assertEqual(len(title), len(rule))

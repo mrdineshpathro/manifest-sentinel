@@ -87,7 +87,9 @@ static void box_row(char *dst, size_t cap, const char *text) {
   dst[o++] = ' ';
   memcpy(dst + o, text, n);
   o += n;
-  while (o < (size_t)INNER) {
+  /* "|" + " " + text + pad + "|" is INNER + 2 characters; stop one column
+     short of that so the closing '|' lines up with rule_row(). */
+  while (o < (size_t)INNER + 1) {
     dst[o++] = ' ';
   }
   dst[o++] = '|';
@@ -135,7 +137,9 @@ int ams_banner_print(FILE *fp) {
 
   snprintf(title, sizeof(title), "[o_o]  ANDROID MANIFEST ANALYZER");
   snprintf(ver, sizeof(ver), "v%s", AMS_CORE_VERSION);
-  title_pad = INNER - (int)strlen(title) - (int)strlen(ver) - 3;
+  /* Row layout: "|" + " " + title + pad + ver + " " + "|" == INNER + 2 chars,
+     the same width as rule_row() and box_row(). */
+  title_pad = INNER - (int)strlen(title) - (int)strlen(ver) - 2;
   if (title_pad < 1) {
     title_pad = 1;
   }

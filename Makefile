@@ -115,6 +115,7 @@ install:
 # Guard against the duplicate-key mistake GitHub rejects with a 0s run.
 ci-check:
 	@$(PYTHON) tools/check-workflow.py
+	@$(PYTHON) tools/check-readme.py
 
 lint:
 	@bash -n install.sh run.sh && echo "bash syntax ok"
