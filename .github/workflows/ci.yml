@@ -83,10 +83,9 @@ jobs:
       - name: Unit tests
         run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
       - name: CLI self-test
-        working-directory: ruby
         run: |
           set +e
-          out=$(ruby -Ilib ruby/bin/report-tools.rb --self-test 2>&1)
+          out=$(ruby -Iruby/lib ruby/bin/report-tools.rb --self-test 2>&1)
           rc=$?
           echo "$out"
           if [ "$rc" -ne 0 ]; then
@@ -95,8 +94,77 @@ jobs:
           fi
           exit "$rc"
       - name: CLI against a real report
-        run: ruby -Ilib ruby/bin/report-tools.rb summary ../tests/fixtures/report-sample.json
-        working-directory: ruby
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json
+      - name: CLI diff exits 1 only on regressions
+        run: |
+          set +e
+          ruby -Iruby/lib ruby/bin/report-tools.rb diff \
+            tests/fixtures/report-sample.json tests/fixtures/report-sample.json >/dev/null
+          rc=$?
+          test "$rc" -eq 0
+
+  c-cpp:
+    name: C and C++ unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nasm build-essential
+      - run: make -C c BUILD_DIR=../build test
+      - run: make -C cpp test
+
+  node:
+    name: HTML report generator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node --test js/test/*.test.js
+
+  go:
+    name: Go batch scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.21"
+      - run: cd go/batchscan && go test -v .
+
+  rust:
+    name: Rust permguard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd rust && cargo test --release
+
+  ruby:
+    name: Ruby report tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+      - name: Unit tests
+        run: cd ruby && ruby -Ilib -Itest test/report_tools_test.rb
+      - name: CLI self-test
+        run: |
+          set +e
+          out=$(ruby -Iruby/lib ruby/bin/report-tools.rb --self-test 2>&1)
+          rc=$?
+          echo "$out"
+          if [ "$rc" -ne 0 ]; then
+            msg=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=ruby self-test rc=$rc::$msg"
+          fi
+          exit "$rc"
+      - name: CLI against a real report
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb summary tests/fixtures/report-sample.json
+      - name: CLI diff exits 0 when nothing regressed
+        run: ruby -Iruby/lib ruby/bin/report-tools.rb diff tests/fixtures/report-sample.json tests/fixtures/report-sample.json
 
   php:
     name: PHP dashboard
