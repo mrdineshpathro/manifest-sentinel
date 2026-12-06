@@ -1,0 +1,81 @@
+{
+  "tool": "android-manifest-analyzer",
+  "version": "1.0.0",
+  "target": "samples/vulnerable-manifest.xml",
+  "package": "com.example.vuln",
+  "version_code": "7",
+  "version_name": "1.0",
+  "started_at": "2026-12-06T06:39:45+00:00",
+  "finished_at": "2026-12-06T06:39:45+00:00",
+  "duration_ms": 5,
+  "exit_code": 1,
+  "counts": {
+    "Critical": 1,
+    "High": 1,
+    "Medium": 1,
+    "Low": 0,
+    "Info": 0
+  },
+  "findings": [
+    {
+      "rule_id": "AMS-DEBUGGABLE",
+      "title": "Application is debuggable",
+      "severity": "Critical",
+      "description": "android:debuggable=\"true\" lets anyone with adb attach jdwp to the app process, read memory and execute code in the app context.",
+      "recommendation": "Remove android:debuggable from the release manifest (AGP strips it in release builds; never set it in a shipping variant).",
+      "cwe": "CWE-489",
+      "cwe_url": "https://cwe.mitre.org/data/definitions/489.html",
+      "cwe_name": "Active Debug Code",
+      "subject": "application",
+      "evidence": "android:debuggable=\"true\"",
+      "reference": "https://developer.android.com/privacy-and-security/security-tips#Debuggable",
+      "location": "",
+      "hash": "4c1bcf9a4116280e"
+    },
+    {
+      "rule_id": "AMS-PROVIDER-EXPOSURE",
+      "title": "Content provider exposure",
+      "severity": "Critical",
+      "description": "The content provider is exported, grants URI permissions or declares no read/write permission, so other apps may read or write its data.",
+      "recommendation": "Export the provider only when required, set android:readPermission / android:writePermission to a signature permission and keep grantUriPermissions limited to specific paths.",
+      "cwe": "CWE-284",
+      "cwe_url": "https://cwe.mitre.org/data/definitions/284.html",
+      "cwe_name": "Improper Access Control",
+      "subject": "provider .MailProvider",
+      "evidence": "exported without android:permission; android:grantUriPermissions=\"true\"; no writePermission/readPermission",
+      "reference": "https://developer.android.com/guide/topics/providers/content-provider-creating#Permissions",
+      "location": "",
+      "hash": "f492307425035420"
+    },
+    {
+      "rule_id": "AMS-CLEARTEXT-TRAFFIC",
+      "title": "Cleartext traffic permitted",
+      "severity": "High",
+      "description": "android:usesCleartextTraffic=\"true\" allows plain HTTP, WebSocket and raw socket traffic, so an on-path attacker can read or modify it.",
+      "recommendation": "Remove usesCleartextTraffic and ship a network security config that only allows cleartext to explicit debug hosts.",
+      "cwe": "CWE-319",
+      "cwe_url": "https://cwe.mitre.org/data/definitions/319.html",
+      "cwe_name": "Cleartext Transmission of Sensitive Information",
+      "subject": "application",
+      "evidence": "android:usesCleartextTraffic=\"true\"",
+      "reference": "https://developer.android.com/training/articles/security-config",
+      "location": "",
+      "hash": "fdaf1cbac7c4643b"
+    }
+  ],
+  "warnings": [],
+  "metadata": {
+    "path": "samples/vulnerable-manifest.xml",
+    "rule_pack_version": "1.0.0",
+    "rules_loaded": 11,
+    "tokenizer": "c",
+    "rule_engine": "native",
+    "model_digest": "175b476eb33f47e1",
+    "source_kind": "xml",
+    "manifest_sha256": "45aa645235da355d5c46101f66977ece8239a90133126a071c207fb161637bb1",
+    "target_sha256": "45aa645235da355d5c46101f66977ece8239a90133126a071c207fb161637bb1",
+    "tokens": 60,
+    "generated_by": "android-manifest-analyzer"
+  },
+  "summary": "CRITICAL: 3 finding(s) (1 critical, 1 high, 1 medium, 0 low, 0 info)"
+}

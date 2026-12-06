@@ -1,0 +1,69 @@
+# Rakefile - Ruby task runner for the Android Manifest Analyzer.
+#
+#   rake            # default: test
+#   rake test       # unit tests (minitest) + script self-tests
+#   rake fixtures   # regenerate the sample reports used by the tests
+#   rake report     # render the HTML report from reports/demo.json
+#   rake lint       # ruby -c syntax check for every script
+#   rake clean
+#
+# The Ruby component (lib/report_tools.rb) reads analyzer JSON reports and
+# produces CSV / Markdown / SARIF summaries.  It is dependency free and
+# works with the stdlib bundled into the toolchain.
+require 'rake'
+require 'rbconfig'
+
+$LOAD_PATH.unshift(File.expand_path('lib', __dir__))
+
+REPO_ROOT = File.expand_path('..', __dir__)
+PYTHON = ENV.fetch('PYTHON', 'python3')
+ANALYZER = File.join(REPO_ROOT, 'python', 'manifest-analyzer')
+SAMPLE = File.join(REPO_ROOT, 'samples', 'vulnerable-manifest.xml')
+REPORT_JSON = File.join(REPO_ROOT, 'reports', 'demo.json')
+
+desc 'Run the unit tests and the CLI self-tests'
+task default: :test
+
+desc 'Syntax check every Ruby script'
+task :lint do
+  files = Dir[File.join(__dir__, '**', '*.rb')] + [File.join(__dir__, 'Rakefile')]
+  failed = files.reject do |file|
+    ok = system(RbConfig.ruby, '-c', file, out: File::NULL, err: File::NULL)
+    puts "#{ok ? 'ok  ' : 'FAIL'} #{file}"
+    ok
+  end
+  abort("lint failed: #{failed.join(', ')}") unless failed.empty?
+end
+
+desc 'Run the Ruby test suite'
+task test: [:lint] do
+  ruby = RbConfig.ruby
+  test_files = Dir[File.join(__dir__, 'test', '*_test.rb')].sort
+  raise 'no test files found' if test_files.empty?
+
+  sh ruby, '-Ilib', '-Itest', *test_files
+  sh ruby, '-Ilib', File.join(__dir__, 'test', 'cli_test.rb') if File.exist?(File.join(__dir__, 'test', 'cli_test.rb'))
+  puts "ruby: #{test_files.size} test file(s) passed"
+end
+
+desc 'Generate the sample JSON report from the vulnerable manifest'
+task :fixtures do
+  mkdir_p File.dirname(REPORT_JSON)
+  sh PYTHON, ANALYZER, SAMPLE, '--json', REPORT_JSON, '--quiet', '--no-banner'
+end
+
+desc 'Summarize the demo report as Markdown'
+task :report => :fixtures do
+  sh RbConfig.ruby, '-Ilib', File.join(__dir__, 'bin', 'report-tools.rb'),
+     'markdown', REPORT_JSON
+end
+
+desc 'Print the Ruby helper version'
+task :version do
+  sh RbConfig.ruby, '-Ilib', '-e', 'require "report_tools"; puts ReportTools::VERSION'
+end
+
+desc 'Remove generated artifacts'
+task :clean do
+  rm_rf File.join(REPO_ROOT, 'reports')
+end

@@ -1,0 +1,27 @@
+[package]
+name = "permguard"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.70"
+description = "Safe parser and normalizer for Android permission strings (part of Android Manifest Analyzer)"
+license = "MIT"
+repository = "https://github.com/mrdineshpathro/manifest-sentinel"
+readme = "../README.md"
+keywords = ["android", "security", "manifest", "permissions"]
+categories = ["command-line-utilities"]
+
+[lib]
+name = "permguard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "permguard"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[dependencies]

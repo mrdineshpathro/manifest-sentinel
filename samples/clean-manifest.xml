@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hardened manifest: produces an empty finding set and exit code 0.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.hardened"
+    android:versionCode="42"
+    android:versionName="2.4.1">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <permission
+        android:name="com.example.hardened.SIGNED"
+        android:protectionLevel="signature"/>
+
+    <application
+        android:label="Hardened Demo"
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:fullBackupContent="@xml/backup_rules">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".SettingsActivity" android:exported="false"/>
+
+        <service
+            android:name=".SyncService"
+            android:exported="false"
+            android:permission="com.example.hardened.SIGNED"/>
+
+        <receiver
+            android:name=".LocalReceiver"
+            android:exported="false"/>
+
+        <provider
+            android:name=".SecureProvider"
+            android:authorities="com.example.hardened.data"
+            android:exported="false"
+            android:readPermission="com.example.hardened.SIGNED"
+            android:writePermission="com.example.hardened.SIGNED"/>
+    </application>
+</manifest>
